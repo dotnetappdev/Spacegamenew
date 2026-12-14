@@ -22,10 +22,10 @@ static void Status(World& w, int id)
 	std::printf("    [%s] %s alt %.1f km v %.0f m/s prop %.1f t  orbit %.0fx%.0f  phase %s\n", b->name.c_str(), StateName(b->state), b->Altitude() / 1000, w.AirVelocity(*b).Len(), b->prop / 1000, o.peri / 1000, o.apo / 1000, b->phase.c_str());
 }
 
-static bool RunFalcon(const char* pad, const char* lz, bool starlink)
+static bool RunFalcon(const char* pad, const char* lz, bool starlink, bool heavy = false)
 {
 	MissionConfig c;
-	c.type = MissionType::Falcon; c.launchSite = pad; c.landing = lz; c.payloadStarlink = starlink;
+	c.type = MissionType::Falcon; c.launchSite = pad; c.landing = lz; c.payloadStarlink = starlink; c.heavy = heavy;
 	c.startUnixMs = 1765750000000.0;
 	auto w = CreateMission(c);
 	std::printf("=== Falcon %s -> %s (%s)\n", pad, lz, starlink ? "Starlink" : "ISS cargo");
@@ -40,9 +40,11 @@ static bool RunFalcon(const char* pad, const char* lz, bool starlink)
 		for (auto& b : w->bodies) if (b->state == State::Docked) docked = true;
 		if (docked) break;
 	}
-	bool landed = false;
-	for (auto& b : w->bodies) { if (b->kind == Kind::Booster) { landed = b->state == State::Landed; Status(*w, b->id); } if (b->kind == Kind::Stage2 || b->kind == Kind::Capsule) Status(*w, b->id); }
-	std::printf("  RESULT booster %s\n\n", landed ? "LANDED" : "LOST");
+	bool landed = true;
+	int boosters = 0;
+	for (auto& b : w->bodies) { if (b->kind == Kind::Booster) { ++boosters; landed = landed && b->state == State::Landed; Status(*w, b->id); } if (b->kind == Kind::Stage2 || b->kind == Kind::Capsule) Status(*w, b->id); }
+	if (boosters == 0 || (heavy && boosters != 3)) landed = false;
+	std::printf("  RESULT boosters %s\n\n", landed ? "LANDED" : "LOST");
 	return landed;
 }
 
@@ -97,6 +99,9 @@ int main(int argc, char** argv)
 		run("F9 SLC-4E RTLS LZ-4", RunFalcon("SLC-4E", "LZ-4", true));
 		run("F9 SLC-4E ASDS OCISLY", RunFalcon("SLC-4E", "OCISLY", true));
 		run("F9 LC-39A ISS cargo JRTI", RunFalcon("LC-39A", "JRTI", false));
+		run("FH LC-39A Starlink, sides LZ-1/LZ-2, core ASOG", RunFalcon("LC-39A", "ASOG", true, true));
+		run("FH SLC-40 Starlink", RunFalcon("SLC-40", "JRTI", true, true));
+		run("FH LC-39A ISS cargo", RunFalcon("LC-39A", "ASOG", false, true));
 	}
 	if (!*only || !std::strcmp(only, "shuttle"))
 	{

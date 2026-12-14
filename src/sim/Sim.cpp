@@ -372,6 +372,7 @@ public:
 	enum Phase { Flip, Boostback, Coast, EntryBurn, Aero, LandingBurn, Done } phase = Flip;
 	double phaseT = 0;
 	V3 target;           // ECEF
+	std::string targetName;
 	bool ship = false;
 	double padRadius = 45;
 	double predictTimer = 0;
@@ -627,7 +628,7 @@ public:
 		if (vz < 8.0 && vh < 4.0 && miss < padRadius && b.legs)
 		{
 			b.state = State::Landed;
-			std::snprintf(buf, sizeof buf, "THE BOOSTER HAS LANDED on %s - %.1f m from centre, %.1f m/s", w.boosterTargetName.c_str(), miss, vz);
+			std::snprintf(buf, sizeof buf, "%s HAS LANDED on %s - %.1f m from centre, %.1f m/s", b.name == "Booster" ? "THE BOOSTER" : b.name.c_str(), targetName.empty() ? w.boosterTargetName.c_str() : targetName.c_str(), miss, vz);
 			w.Log(buf, b.id);
 			w.Mark("LANDING");
 		}
@@ -771,6 +772,13 @@ public:
 	}
 };
 
+static bool LaunchAzimuthIsWest(const Body& b)
+{
+	double lat, lon, alt;
+	EcefToLatLon(b.launchEcef, lat, lon, alt);
+	return lat > 30;
+}
+
 class FalconStackCtrl : public Controller
 {
 public:
@@ -783,6 +791,9 @@ public:
 	bool starlink = true;
 	bool targetIss = false;
 	double prevQ = 0;
+	// Falcon Heavy side boosters (modelled as strap-ons until separation)
+	bool heavy = false, sidesSep = false;
+	double sideProp = 0, sideReserve = 0;
 
 	void Update(World& w, Body& b, double dt) override
 	{
@@ -834,6 +845,49 @@ public:
 			b.thrustDir = b.att;
 			b.enginesOn = 9;
 			b.throttle = (met > 48 && met < 72) ? 0.78 : 1.0;
+			if (heavy && !sidesSep)
+			{
+				// centre core throttles down to save propellant while the side boosters burn
+				b.throttle = (met > 48 && met < 72) ? 0.6 : 0.68;
+				const double pr = Clamp(Density(b.Altitude()) / 1.225, 0.0, 1.0);
+				const EngineSpec m = Data::Merlin(9);
+				const double thrust = 2 * m.count * Lerp(m.thrustVac, m.thrustSL, pr) * (met > 48 && met < 72 ? 0.8 : 1.0);
+				const double isp = Lerp(m.ispVac, m.ispSL, pr);
+				sideProp -= (std::min)(sideProp, thrust / (isp * kG0) * dt);
+				b.extraThrust = thrust;
+				b.extraMass = 2 * (Data::kS1Dry + 1200) + sideProp;
+				if (sideProp <= 2 * sideReserve)
+				{
+					sidesSep = true;
+					b.extraThrust = 0;
+					b.extraMass = 0;
+					b.attach &= ~Body::AttSideBoosters;
+					const char* lzs[2] = {"LZ-1", "LZ-2"};
+					for (int i = 0; i < 2; ++i)
+					{
+						Body* sb = w.Spawn(i == 0 ? "Side booster A" : "Side booster B", Kind::Booster);
+						const V3 side = Cross(b.att, up).Norm() * (i == 0 ? 1.0 : -1.0);
+						sb->r = b.r + side * 4.6;
+						sb->v = b.v + side * 1.5;
+						sb->att = b.att;
+						sb->thrustDir = b.att;
+						sb->dryMass = Data::kS1Dry + 1200;
+						sb->prop = sideReserve;
+						sb->eng = Data::Merlin(9);
+						sb->cdA = 15;
+						sb->launchEcef = b.launchEcef;
+						sb->attach = Body::AttNosecone;
+						auto bc = std::make_unique<BoosterCtrl>();
+						const Site* lz = FindSite(b.launchEcef.Len() > 0 && LaunchAzimuthIsWest(b) ? "LZ-4" : lzs[i]);
+						bc->target = LatLonToEcef(lz->lat, lz->lon, lz->elev);
+						bc->targetName = lz->id;
+						bc->padRadius = 45;
+						sb->ctrl = std::move(bc);
+					}
+					w.Log("Side booster separation - BECO", b.id);
+					w.Mark("BECO");
+				}
+			}
 			if (!maxQMarked && b.q < prevQ && b.q > 15000) { maxQMarked = true; w.Mark("MAX-Q"); w.Log("Max-Q: peak aerodynamic pressure", b.id); }
 			prevQ = b.q;
 			if (b.prop <= reserve)
@@ -873,7 +927,7 @@ public:
 			c2->payloadMass = payloadMass;
 			s2->ctrl = std::move(c2);
 
-			b.name = "Booster";
+			b.name = heavy ? "Center core" : "Booster";
 			b.kind = Kind::Booster;
 			b.dryMass = Data::kS1Dry;
 			b.cdA = 15;
@@ -899,6 +953,7 @@ public:
 				w.Log(buf, -1);
 			}
 			bc->target = w.boosterTargetEcef;
+			bc->targetName = w.boosterTargetName;
 			w.Log("Stage separation confirmed", b.id);
 			w.Mark("STAGE SEP");
 			std::unique_ptr<Controller> nc(bc.release());
@@ -1785,6 +1840,8 @@ std::unique_ptr<World> CreateMission(const MissionConfig& cfg)
 			if (cfg.payloadStarlink || std::string(m) != "FAIRING") w->AddMilestone(m);
 		const Site* lz = FindSite(cfg.landing);
 		if (!lz || lz->westCoast != west) lz = FindSite(west ? "LZ-4" : "LZ-1");
+		if (cfg.heavy && lz->type != Site::DroneShip) lz = FindSite(west ? "OCISLY" : "ASOG");
+		if (cfg.heavy) w->AddMilestone("BECO");
 		w->boosterTargetName = lz->id;
 		w->boosterTargetIsShip = lz->type == Site::DroneShip;
 		w->hasBoosterTarget = true;
@@ -1806,6 +1863,15 @@ std::unique_ptr<World> CreateMission(const MissionConfig& cfg)
 		b->cdA = 5.5;
 		b->attach = Body::AttStage2 | (cfg.payloadStarlink ? (Body::AttFairing | Body::AttStarlink) : Body::AttCapsule);
 		auto c = std::make_unique<FalconStackCtrl>();
+		if (cfg.heavy)
+		{
+			c->heavy = true;
+			c->sideProp = 2 * Data::kS1Prop;
+			c->sideReserve = 0.19 * Data::kS1Prop;
+			b->attach |= Body::AttSideBoosters;
+			b->extraMass = 2 * (Data::kS1Dry + 1200) + c->sideProp;
+			b->cdA = 14;
+		}
 		c->starlink = cfg.payloadStarlink;
 		c->payloadMass = payload;
 		c->targetIss = !cfg.payloadStarlink;
@@ -1813,6 +1879,7 @@ std::unique_ptr<World> CreateMission(const MissionConfig& cfg)
 		c->southward = west;
 		c->targetAlt = cfg.payloadStarlink ? 240000 : 210000;
 		c->reserve = w->boosterTargetIsShip ? 0.075 * Data::kS1Prop : 0.17 * Data::kS1Prop;
+		if (cfg.heavy) c->reserve = 0.09 * Data::kS1Prop; // the centre core always flies to the drone ship
 		b->ctrl = std::move(c);
 		if (!cfg.payloadStarlink) w->AddMilestone("PROX OPS"), w->AddMilestone("DOCKING");
 	}

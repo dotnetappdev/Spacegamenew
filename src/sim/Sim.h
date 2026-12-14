@@ -57,7 +57,7 @@ struct Body
 	std::string phase;
 	std::unique_ptr<Controller> ctrl;
 	int dockedTo = -1;
-	enum Attach { AttFairing = 1, AttStarlink = 2, AttCapsule = 4, AttSrb = 8, AttEt = 16, AttStage2 = 32 };
+	enum Attach { AttFairing = 1, AttStarlink = 2, AttCapsule = 4, AttSrb = 8, AttEt = 16, AttStage2 = 32, AttSideBoosters = 64, AttNosecone = 128 };
 	int attach = 0;          // visual sub-assemblies still attached
 	double spawnT = 0;       // sim time the body was created
 	// telemetry
@@ -94,6 +94,9 @@ struct MissionConfig
 	std::string landing = "LZ-1";        // booster landing (Falcon)
 	std::string runway = "KSC-15";       // shuttle runway
 	bool payloadStarlink = true;          // Falcon: Starlink batch vs ISS cargo capsule
+	bool heavy = false;                   // Falcon Heavy: two side boosters that return to LZ-1 / LZ-2
+	bool crewed = false;                  // crew capsule instead of cargo (same flight profile)
+	std::string orbiterName = "Atlantis"; // Shuttle: which orbiter flies
 	bool rendezvousISS = true;            // Shuttle: dock with ISS before landing
 	double startUnixMs = 0;               // wall-clock epoch of T-countdown
 	double countdown = 20;                // seconds before liftoff at sim start
