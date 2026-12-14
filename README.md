@@ -51,7 +51,7 @@ photoreal and modelled at true scale.
 - Precision: true-scale ECEF world, rendered camera-relative in double precision.
 - Logarithmic depth from 10 cm out to the Moon.
 - HDR pipeline with bloom and ACES tonemapping.
-- PBR (GGX) vehicles, procedural exhaust plumes with shock diamonds, and smoke and steam particles.
+- PBR (GGX) vehicles with sun shadows cast onto the pads and terrain, procedural exhaust plumes with shock diamonds, and smoke and steam particles.
 - Headless flight tests (`simtest`) cover every launch and landing combination.
 
 ## Building
@@ -117,7 +117,7 @@ Headless screenshots, used for testing:
 ## Rebuilding the site imagery
 
 `tools/bake_sites.py` downloads and bakes the imagery and elevation patches listed in it into `assets/sites/`.
-It needs Python 3 with Pillow. Set `TILE_CACHE=/some/dir` to keep a download cache.
+It needs Python 3 with Pillow and NumPy. Set `TILE_CACHE=/some/dir` to keep a download cache.
 
 ## Credits
 

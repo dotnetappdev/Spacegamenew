@@ -32,10 +32,11 @@ void main()
 	float water = max(texture(uSpec, vCol.yz).r * 0.5, deep);
 	vec3 up = normalize(vWorld - uEarthCenter);
 	vec3 sunCol = SunTransmittance(vWorld - uEarthCenter, L) * uSunIntensity;
+	float shadow = SunShadow(vWorld, N);
 	float NdL = dot(up, L);
 	// aerial photos already contain shading: use a softened lambert so they are not shaded twice
-	vec3 col = albedo / PI * sunCol * (0.35 + 0.65 * max(dot(N, L), 0.0)) * smoothstep(-0.05, 0.12, NdL);
-	col += Shade(albedo, 0.16, 0.0, up, V, L, sunCol) * water * 0.6;
+	vec3 col = albedo / PI * sunCol * (0.35 + 0.65 * max(dot(N, L), 0.0)) * smoothstep(-0.05, 0.12, NdL) * mix(0.28, 1.0, shadow);
+	col += Shade(albedo, 0.16, 0.0, up, V, L, sunCol) * water * 0.6 * shadow;
 	col += albedo * sunCol * 0.015 * clamp(NdL + 0.3, 0.0, 1.0);
 	vec3 lights = texture(uNight, vCol.yz).rgb;
 	float nightW = 1.0 - smoothstep(-0.12, 0.08, NdL);

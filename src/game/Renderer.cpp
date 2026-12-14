@@ -34,6 +34,7 @@ bool Renderer::Init(int w, int h)
 	ok &= sDown_.Load("fullscreen.vert", "down.frag");
 	ok &= sUp_.Load("fullscreen.vert", "up.frag");
 	ok &= sTone_.Load("fullscreen.vert", "tonemap.frag");
+	ok &= sShadow_.Load("shadow.vert", "shadow.frag");
 	if (!ok) return false;
 
 	const std::string t = AssetPath("assets/textures/");
@@ -75,6 +76,23 @@ bool Renderer::Init(int w, int h)
 	glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, 7 * sizeof(float), (void*)(3 * sizeof(float)));
 	glVertexAttribDivisor(1, 1);
 	glBindVertexArray(0);
+
+	// sun shadow map
+	glGenTextures(1, &shadowTex_);
+	glBindTexture(GL_TEXTURE_2D, shadowTex_);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT32F, shadowSize_, shadowSize_, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+	glGenFramebuffers(1, &shadowFbo_);
+	glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo_);
+	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, shadowTex_, 0);
+	glDrawBuffer(GL_NONE);
+	glReadBuffer(GL_NONE);
+	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
 	Resize(w, h);
 	return true;
@@ -176,11 +194,16 @@ void Renderer::LineStrip(const std::vector<Vec3>& pts, const Vec4& color, GLenum
 static const float kLevelBias = 1.5e-4f;
 static const float kObjectBias = kLevelBias * 9.0f;
 static float gBias = 0;
+static Mat4 gShadowVP;
+static float gShadowOn = 0;
 
 static void SetCommon(Shader& s, float logF, const Vec3& sun, const Vec3& earth)
 {
 	s.Use();
 	s.Set("uDepthBias", gBias);
+	s.Set("uShadowMap", 5);
+	s.Set("uShadowVP", gShadowVP);
+	s.Set("uShadowOn", gShadowOn);
 	s.Set("uLogDepthF", logF);
 	s.Set("uSunDir", sun);
 	s.Set("uEarthCenter", earth);
@@ -245,6 +268,7 @@ void Renderer::Render(World& w, const CameraState& cam, const RenderOptions& opt
 	rayInv_ = (Mat4::Perspective(cam.fovY, (float)w_ / h_, 1.0f, 100.0f) * view_).Inverse();
 
 	UpdateParticles(w, dtSim);
+	ShadowPass(w, realTime);
 
 	scene_.Bind();
 	const float clearC[4] = {0, 0, 0, 1};
@@ -398,6 +422,18 @@ void Renderer::DrawTerrain()
 
 void Renderer::DrawModel(Model& m, const Mat4& world, const V3& worldEcef, const std::function<Mat4(const ModelPart&)>& anim, float soot, float heat, const Vec3& heatDir)
 {
+	if (shadowPass_)
+	{
+		sShadow_.Use();
+		sShadow_.Set("uLightVP", shadowVP_);
+		for (auto& p : m.parts)
+		{
+			if (p.emissive) continue;
+			sShadow_.Set("uModel", world * (anim ? anim(p) : p.xf));
+			p.mesh.Draw();
+		}
+		return;
+	}
 	SetCommon(sModel_, logF_, sunDir_, earthRel_);
 	sModel_.Set("uViewProj", viewProj_);
 	sModel_.Set("uSunCol", SunColorAt(worldEcef));
@@ -1003,4 +1039,54 @@ void Renderer::PostProcess(const RenderOptions& opt)
 	glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, bloom_.empty() ? atmo_.color[0] : bloom_[0].color[0]);
 	DrawFullscreen();
 	glEnable(GL_DEPTH_TEST);
+}
+
+// ---------------------------------------------------------------------------
+// Sun shadows: an orthographic depth map centred on the focused vehicle
+// ---------------------------------------------------------------------------
+void Renderer::ShadowPass(World& w, double realTime)
+{
+	gShadowOn = 0;
+	shadowOn_ = 0;
+	const Body* f = w.Find(w.focusId);
+	if (!f) return;
+	const V3 fe = w.EciToEcef(f->r);
+	if ((fe - cam_.posEcef).Len() > 6000) return;           // too far for vehicle-scale shadows to matter
+	if (Dot(fe.Norm(), V3(sunDir_.x, sunDir_.y, sunDir_.z)) < -0.02) return;  // night side
+	const Vec3 L = sunDir_;
+	const Vec3 centre = Rel(fe + w.EciToEcef(f->att) * 25.0);
+	const float R = 120.0f, dist = 1500.0f;
+	const Vec3 eye = centre + L * dist;
+	const Vec3 upHint = std::fabs(L.z) > 0.9f ? Vec3(1, 0, 0) : Vec3(0, 0, 1);
+	Mat4 ortho;
+	const float n = 1.0f, fa = 3000.0f;
+	ortho(0, 0) = 1.0f / R;
+	ortho(1, 1) = 1.0f / R;
+	ortho(2, 2) = -2.0f / (fa - n);
+	ortho(2, 3) = -(fa + n) / (fa - n);
+	shadowVP_ = ortho * Mat4::LookDir(-L, upHint) * Mat4::Translate(-eye);
+
+	glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo_);
+	glViewport(0, 0, shadowSize_, shadowSize_);
+	glClear(GL_DEPTH_BUFFER_BIT);
+	glEnable(GL_DEPTH_TEST);
+	glDepthFunc(GL_LESS);
+	glDepthMask(GL_TRUE);
+	glDisable(GL_BLEND);
+	glEnable(GL_POLYGON_OFFSET_FILL);
+	glPolygonOffset(1.5f, 3.0f);
+	shadowPass_ = true;
+	DrawSites(w);
+	DrawBodies(w, realTime);
+	shadowPass_ = false;
+	plumes_.clear();
+	glDisable(GL_POLYGON_OFFSET_FILL);
+	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+	glActiveTexture(GL_TEXTURE5);
+	glBindTexture(GL_TEXTURE_2D, shadowTex_);
+	glActiveTexture(GL_TEXTURE0);
+	gShadowVP = shadowVP_;
+	gShadowOn = 1;
+	shadowOn_ = 1;
 }

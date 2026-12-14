@@ -63,3 +63,21 @@ vec3 Shade(vec3 albedo, float rough, float metal, vec3 N, vec3 V, vec3 L, vec3 l
 	vec3 kd = (1.0 - F) * (1.0 - metal);
 	return (kd * albedo / PI + spec) * lightCol * NdL;
 }
+
+// ---- sun shadow map (orthographic, centred on the focused vehicle) ----
+uniform sampler2DShadow uShadowMap;
+uniform mat4 uShadowVP;
+uniform float uShadowOn;
+float SunShadow(vec3 worldRel, vec3 N)
+{
+	if (uShadowOn < 0.5) return 1.0;
+	vec4 sc = uShadowVP * vec4(worldRel + N * 0.08, 1.0);
+	vec3 p = sc.xyz / sc.w * 0.5 + 0.5;
+	if (p.x <= 0.0 || p.x >= 1.0 || p.y <= 0.0 || p.y >= 1.0 || p.z >= 1.0) return 1.0;
+	vec2 texel = 1.0 / vec2(textureSize(uShadowMap, 0));
+	float s = 0.0;
+	for (int y = -1; y <= 1; ++y)
+		for (int x = -1; x <= 1; ++x)
+			s += texture(uShadowMap, vec3(p.xy + vec2(x, y) * texel * 1.5, p.z - 0.0008));
+	return s / 9.0;
+}

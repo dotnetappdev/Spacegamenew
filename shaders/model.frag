@@ -21,7 +21,7 @@ void main()
 	// soot streaks towards the bottom of a flown booster
 	float streak = Noise2(vec2(atan(vWorld.x, vWorld.y) * 0.0, 0.0) + vUV * vec2(40.0, 3.0));
 	albedo *= 1.0 - uSoot * smoothstep(0.2, 1.0, 1.0 - vUV.y) * (0.55 + 0.35 * streak);
-	vec3 col = Shade(albedo, clamp(vCol.a, 0.05, 1.0), uMetal, N, V, uSunDir, uSunCol);
+	vec3 col = Shade(albedo, clamp(vCol.a, 0.05, 1.0), uMetal, N, V, uSunDir, uSunCol * SunShadow(vWorld, N));
 	vec3 up = normalize(vWorld - uEarthCenter);
 	col += albedo * uAmbient * (0.6 + 0.4 * dot(N, up));
 	col += uEmissive;

@@ -63,6 +63,13 @@ private:
 	void DrawPlumeNow(const PlumeCmd& c, double realTime);
 	float ViewTransmittance(const Orb::V3& ecef) const;
 	std::vector<PlumeCmd> plumes_;
+	void ShadowPass(Orb::World& w, double realTime);
+	Shader sShadow_;
+	GLuint shadowFbo_ = 0, shadowTex_ = 0;
+	int shadowSize_ = 2048;
+	Mat4 shadowVP_;
+	bool shadowPass_ = false;
+	float shadowOn_ = 0;
 
 	Vec3 Rel(const Orb::V3& ecef) const;
 	Mat4 BodyFrame(const Orb::World& w, const Orb::Body& b) const;
