@@ -57,6 +57,9 @@ struct Body
 	std::string phase;
 	std::unique_ptr<Controller> ctrl;
 	int dockedTo = -1;
+	enum Attach { AttFairing = 1, AttStarlink = 2, AttCapsule = 4, AttSrb = 8, AttEt = 16, AttStage2 = 32 };
+	int attach = 0;          // visual sub-assemblies still attached
+	double spawnT = 0;       // sim time the body was created
 	// telemetry
 	double accel = 0, q = 0, mach = 0, maxQ = 0;
 	double downrange = 0;

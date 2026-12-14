@@ -682,6 +682,7 @@ public:
 			{
 				fairingSep = true;
 				b.dryMass -= Data::kFairing;
+				b.attach &= ~Body::AttFairing;
 				for (int i = 0; i < 2; ++i)
 				{
 					Body* f = w.Spawn(i == 0 ? "Fairing half A" : "Fairing half B", Kind::Fairing);
@@ -722,6 +723,7 @@ public:
 				deployed = true;
 				deployT = w.t;
 				b.dryMass -= payloadMass;
+				b.attach &= ~(Body::AttStarlink | Body::AttCapsule);
 				Body* p = w.Spawn(starlink ? "Starlink stack" : "Cargo capsule", starlink ? Kind::Payload : Kind::Capsule);
 				p->r = b.r + b.att * 9;
 				p->v = b.v + b.att * 0.35;
@@ -860,6 +862,8 @@ public:
 			s2->cdA = 6;
 			s2->launchEcef = b.launchEcef;
 			s2->trailEcef = b.trailEcef;
+			s2->attach = b.attach & ~Body::AttStage2;
+			b.attach = 0;
 			auto c2 = std::make_unique<Stage2Ctrl>();
 			c2->planeN = planeN;
 			c2->targetAlt = targetAlt;
@@ -1339,6 +1343,7 @@ public:
 			if (met >= 125 || srbProp <= 0)
 			{
 				srbSep = true;
+				b.attach &= ~Body::AttSrb;
 				b.extraThrust = 0;
 				b.extraMass = 0;
 				for (int i = 0; i < 2; ++i)
@@ -1423,6 +1428,7 @@ public:
 			ec->spin = 0.05;
 			et->ctrl = std::move(ec);
 
+			b.attach = 0;
 			b.name = "Orbiter";
 			b.kind = Kind::Orbiter;
 			b.dryMass = Data::kOrbiterDry + Data::kShuttlePayload;
@@ -1456,6 +1462,7 @@ Body* World::Spawn(const std::string& name, Kind kind)
 	b->id = (int)bodies.size();
 	b->name = name;
 	b->kind = kind;
+	b->spawnT = t;
 	bodies.push_back(std::move(b));
 	return bodies.back().get();
 }
@@ -1791,6 +1798,7 @@ std::unique_ptr<World> CreateMission(const MissionConfig& cfg)
 		b->prop = Data::kS1Prop;
 		b->eng = Data::Merlin(9);
 		b->cdA = 5.5;
+		b->attach = Body::AttStage2 | (cfg.payloadStarlink ? (Body::AttFairing | Body::AttStarlink) : Body::AttCapsule);
 		auto c = std::make_unique<FalconStackCtrl>();
 		c->starlink = cfg.payloadStarlink;
 		c->payloadMass = payload;
@@ -1819,6 +1827,7 @@ std::unique_ptr<World> CreateMission(const MissionConfig& cfg)
 		b->extraMass = 2 * (Data::kSrbDry + Data::kSrbProp);
 		b->eng = Data::Ssme();
 		b->cdA = 28;
+		b->attach = Body::AttSrb | Body::AttEt;
 		auto c = std::make_unique<ShuttleStackCtrl>();
 		c->rendezvous = cfg.rendezvousISS;
 		c->runway = FindSite(cfg.runway);
