@@ -6,13 +6,15 @@ in float vFlogz;
 layout(location = 0) out vec4 oColor;
 layout(location = 1) out float oDist;
 uniform sampler2D uImagery, uNight, uSpec;
-uniform float uDepthBias;
 void main()
 {
 	vec3 N = normalize(vNormal);
 	vec3 L = uSunDir;
 	vec3 V = normalize(-vWorld);
-	vec3 albedo = SrgbToLinear(texture(uImagery, vUV).rgb) * 1.05;
+	vec3 albedo = texture(uImagery, vUV).rgb;
+	// no-data (black) tiles: let the coarser level show through
+	float valid = smoothstep(0.008, 0.03, albedo.r + albedo.g + albedo.b);
+	if (valid * vCol.x < 0.01) discard;
 	float water = texture(uSpec, vCol.yz).r;
 	vec3 up = normalize(vWorld - uEarthCenter);
 	vec3 sunCol = SunTransmittance(vWorld - uEarthCenter, L) * uSunIntensity;
@@ -21,9 +23,9 @@ void main()
 	vec3 col = albedo / PI * sunCol * (0.35 + 0.65 * max(dot(N, L), 0.0)) * smoothstep(-0.05, 0.12, NdL);
 	col += Shade(albedo, 0.16, 0.0, up, V, L, sunCol) * water * 0.6;
 	col += albedo * sunCol * 0.015 * clamp(NdL + 0.3, 0.0, 1.0);
-	vec3 lights = SrgbToLinear(texture(uNight, vCol.yz).rgb);
+	vec3 lights = texture(uNight, vCol.yz).rgb;
 	col += lights * lights * (1.0 - smoothstep(-0.12, 0.08, NdL)) * 0.9;
-	oColor = vec4(col, vCol.x);
+	oColor = vec4(col, vCol.x * valid);
 	oDist = length(vWorld);
-	gl_FragDepth = LogDepthFrag(vFlogz) - uDepthBias;
+	gl_FragDepth = LogDepthFrag(vFlogz);
 }

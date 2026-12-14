@@ -167,9 +167,16 @@ void Renderer::LineStrip(const std::vector<Vec3>& pts, const Vec4& color, GLenum
 	glDrawArrays(mode, 0, (GLsizei)pts.size());
 }
 
+// Terrain detail levels win over coarser ones by a relative log-depth offset; everything standing on the
+// ground gets the finest level's offset so it is not swallowed by the terrain.
+static const float kLevelBias = 1.5e-4f;
+static const float kObjectBias = kLevelBias * 9.0f;
+static float gBias = 0;
+
 static void SetCommon(Shader& s, float logF, const Vec3& sun, const Vec3& earth)
 {
 	s.Use();
+	s.Set("uDepthBias", gBias);
 	s.Set("uLogDepthF", logF);
 	s.Set("uSunDir", sun);
 	s.Set("uEarthCenter", earth);
@@ -230,6 +237,8 @@ void Renderer::Render(World& w, const CameraState& cam, const RenderOptions& opt
 	view_ = Mat4::LookDir(cam.fwd, cam.up);
 	proj_ = Mat4::Perspective(cam.fovY, (float)w_ / h_, 0.1f, zFar);
 	viewProj_ = proj_ * view_;
+	// well-conditioned inverse for per-pixel view rays (direction only)
+	rayInv_ = (Mat4::Perspective(cam.fovY, (float)w_ / h_, 1.0f, 100.0f) * view_).Inverse();
 
 	UpdateParticles(w, dtSim);
 
@@ -247,13 +256,16 @@ void Renderer::Render(World& w, const CameraState& cam, const RenderOptions& opt
 	glEnable(GL_DEPTH_TEST);
 	glDepthFunc(GL_LEQUAL);
 	DrawMoon(w.UnixMs());
+	gBias = 0;
 	DrawEarth(opt, w.UnixMs());
 	DrawTerrain();
+	gBias = kObjectBias;
 	DrawSites(w);
 	DrawBodies(w, realTime);
 	DrawLines(w, opt);
 	DrawPoints(w, opt);
 	DrawParticles();
+	gBias = 0;
 	glDisable(GL_BLEND);
 	glDepthMask(GL_TRUE);
 	PostProcess(opt);
@@ -262,8 +274,7 @@ void Renderer::Render(World& w, const CameraState& cam, const RenderOptions& opt
 void Renderer::DrawStars(double theta)
 {
 	SetCommon(sStars_, logF_, sunDir_, earthRel_);
-	const Mat4 inv = (proj_ * view_).Inverse();
-	sStars_.Set("uInvViewProj", inv);
+	sStars_.Set("uInvViewProj", rayInv_);
 	sStars_.Set("uTheta", (float)theta);
 	sStars_.Set("uStarIntensity", 0.35f);
 	sStars_.Set("uStars", 0);
@@ -352,7 +363,7 @@ void Renderer::DrawTerrain()
 		if (d > horizon + 200000) continue;
 		if (p.radius / std::max(d, 1.0) < 0.004) continue;
 		sPatch_.Set("uOrigin", Rel(p.originEcef));
-		sPatch_.Set("uDepthBias", 2e-6f * (p.zoom - 8));
+		sPatch_.Set("uDepthBias", kLevelBias * (p.zoom - 8));
 		p.imagery.Bind(0);
 		p.mesh.Draw();
 	}
@@ -841,7 +852,7 @@ void Renderer::PostProcess(const RenderOptions& opt)
 	glDisable(GL_DEPTH_TEST);
 	atmo_.Bind();
 	SetCommon(sAtmo_, logF_, sunDir_, earthRel_);
-	sAtmo_.Set("uInvViewProj", (proj_ * view_).Inverse());
+	sAtmo_.Set("uInvViewProj", rayInv_);
 	sAtmo_.Set("uScene", 0);
 	sAtmo_.Set("uDist", 1);
 	glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, scene_.color[0]);

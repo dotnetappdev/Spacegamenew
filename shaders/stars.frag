@@ -13,7 +13,7 @@ void main()
 	vec3 e = vec3(c * d.x - s * d.y, s * d.x + c * d.y, d.z);    // inertial (equatorial) direction
 	float u = atan(e.y, e.x) / (2.0 * PI) + 0.5;
 	float v = 0.5 - asin(clamp(e.z, -1.0, 1.0)) / PI;
-	vec3 col = SrgbToLinear(textureLod(uStars, vec2(u, v), 0.0).rgb);
+	vec3 col = textureLod(uStars, vec2(u, v), 0.0).rgb;
 	oColor = vec4(col * uStarIntensity, 1.0);
 	oDist = 1e20;
 }

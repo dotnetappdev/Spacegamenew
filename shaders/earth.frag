@@ -30,8 +30,8 @@ void main()
 	vec3 tn = SampleEq(uNormalMap, n, 0.0).xyz * 2.0 - 1.0;
 	vec3 N = normalize(east * tn.x * 0.6 + north * tn.y * 0.6 + n * tn.z);
 
-	vec3 day = SrgbToLinear(SampleEq(uDay, n, 0.0).rgb);
-	vec3 lights = SrgbToLinear(SampleEq(uNight, n, 0.0).rgb);
+	vec3 day = SampleEq(uDay, n, 0.0).rgb;
+	vec3 lights = SampleEq(uNight, n, 0.0).rgb;
 	float water = SampleEq(uSpec, n, 0.0).r;
 	float cloud = SampleEq(uClouds, n + L * 0.002, uCloudOffset).r * uCloudShadow;
 

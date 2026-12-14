@@ -5,6 +5,7 @@
 #include "Models.h"
 #include "Terrain.h"
 #include "Starlink.h"
+#include <functional>
 #include <random>
 
 struct CameraState
@@ -21,7 +22,7 @@ struct RenderOptions
 	bool trails = true;
 	bool starlink = true;
 	bool clouds = true;
-	float exposure = 1.0f;
+	float exposure = 0.3f;
 };
 
 struct Particle
@@ -79,7 +80,7 @@ private:
 
 	// per-frame
 	CameraState cam_;
-	Mat4 view_, proj_, viewProj_;
+	Mat4 view_, proj_, viewProj_, rayInv_;
 	Vec3 sunDir_;
 	Vec3 earthRel_;
 	double theta_ = 0;

@@ -11,9 +11,10 @@ uniform float uLogDepthF;   // 2 / log2(far + 1)
 uniform vec3 uSunDir;       // unit, world (ECEF axes)
 uniform vec3 uEarthCenter;  // camera-relative
 uniform float uSunIntensity;
+uniform float uDepthBias;   // log-depth priority (terrain detail levels, objects drawn on terrain)
 
 vec4 LogDepthClip(vec4 clip) { clip.z = (log2(max(1e-6, 1.0 + clip.w)) * uLogDepthF - 1.0) * clip.w; return clip; }
-float LogDepthFrag(float flogz) { return log2(flogz) * uLogDepthF * 0.5; }
+float LogDepthFrag(float flogz) { return log2(flogz) * uLogDepthF * 0.5 - uDepthBias; }
 
 // Schuler's analytic Chapman function: relative optical depth along a ray to the top of the atmosphere
 float Chapman(float X, float h, float cosZ)
