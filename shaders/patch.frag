@@ -6,13 +6,23 @@ in float vFlogz;
 layout(location = 0) out vec4 oColor;
 layout(location = 1) out float oDist;
 uniform sampler2D uImagery, uNight, uSpec, uWater;
+uniform vec2 uTexSize;
 void main()
 {
 	vec3 N = normalize(vNormal);
 	vec3 L = uSunDir;
 	vec3 V = normalize(-vWorld);
 	vec4 img = texture(uImagery, vUV);
-	vec3 albedo = img.rgb;
+	// aerial photos are exposed bright; bring them to physical albedo
+	vec3 albedo = img.rgb * 0.62;
+	// close-range detail: fine grain where the imagery is magnified (fades out once a texel is smaller than a pixel)
+	vec2 texel = vUV * uTexSize;
+	float mag = 1.0 - clamp(length(fwidth(texel)) * 1.5, 0.0, 1.0);
+	if (mag > 0.0)
+	{
+		float n = Noise2(texel * 2.0) * 0.5 + Noise2(texel * 7.3) * 0.3 + Noise2(texel * 23.0) * 0.2;
+		albedo *= mix(1.0, 0.78 + 0.44 * n, mag);
+	}
 	float valid = img.a;   // feathered no-data mask baked at load time
 	if (valid * vCol.x < 0.01) discard;
 	// open water: replace the mosaic's ocean with the globe's ocean tone (same as the Earth shader)

@@ -180,6 +180,7 @@ bool Terrain::Load(const std::string& dir, int maxTexSize)
 				const float fade = (float)Clamp((1.0 - rr) / band, 0.0, 1.0);
 				v.col = Vec4{fade * fade * (3 - 2 * fade), (float)((lon + 180.0) / 360.0), (float)(0.5 - lat / 180.0), 0};
 				md.v.push_back(v);
+				p.vertLatLon.push_back({lat, lon});
 			}
 		// normals from neighbouring positions
 		for (int j = 0; j <= G; ++j)
@@ -197,13 +198,42 @@ bool Terrain::Load(const std::string& dir, int maxTexSize)
 				const unsigned a = j * (G + 1) + i, b = a + 1, c = a + G + 1, e = c + 1;
 				md.idx.insert(md.idx.end(), {a, c, b, b, c, e});
 			}
-		p.mesh.Upload(md);
+		p.pending = std::move(md);
 		p.radius = (LatLonToEcef(p.latN, p.lonW) - LatLonToEcef(p.latS, p.lonE)).Len() / 2;
 		p.loaded = true;
 		patches_.push_back(std::move(p));
 	}
 	// coarse first so finer patches draw on top
 	std::stable_sort(patches_.begin(), patches_.end(), [](const TerrainPatch& a, const TerrainPatch& b) { return a.zoom < b.zoom; });
+	// Where a finer level fully covers a coarser one, sink the coarse surface so its (lower resolution,
+	// differently interpolated) heights can never poke through the detailed imagery at grazing angles.
+	auto band = [](int z) { return z <= 9 ? 0.45 : (z <= 12 ? 0.3 : (z <= 14 ? 0.18 : 0.12)); };
+	for (TerrainPatch& P : patches_)
+	{
+		for (size_t k = 0; k < P.pending.v.size(); ++k)
+		{
+			const double lat = P.vertLatLon[k].first, lon = P.vertLatLon[k].second;
+			double cover = 0;
+			for (const TerrainPatch& Q : patches_)
+			{
+				if (Q.zoom <= P.zoom) continue;
+				if (lon < Q.lonW || lon > Q.lonE || lat < Q.latS || lat > Q.latN) continue;
+				const double fu = (lon - Q.lonW) / (Q.lonE - Q.lonW), fv = (Q.latN - lat) / (Q.latN - Q.latS);
+				const double ex = std::fabs(fu - 0.5) * 2, ey = std::fabs(fv - 0.5) * 2;
+				const double rr = std::pow(std::pow(ex, 4.0) + std::pow(ey, 4.0), 0.25);
+				cover = std::max(cover, Clamp((1.0 - band(Q.zoom) * 0.5 - rr) / 0.05, 0.0, 1.0));
+			}
+			if (cover <= 0) continue;
+			Vertex& v = P.pending.v[k];
+			const V3 world = P.originEcef + V3(v.pos.x, v.pos.y, v.pos.z);
+			const V3 rel = world - world.Norm() * (60.0 * cover) - P.originEcef;
+			v.pos = Vec3((float)rel.x, (float)rel.y, (float)rel.z);
+		}
+		P.mesh.Upload(P.pending);
+		P.pending = MeshData();
+		P.vertLatLon.clear();
+		P.vertLatLon.shrink_to_fit();
+	}
 	std::printf("Loaded %zu photoreal site patches\n", patches_.size());
 	return !patches_.empty();
 }

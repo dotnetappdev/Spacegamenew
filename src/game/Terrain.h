@@ -17,6 +17,8 @@ struct TerrainPatch
 	double radius = 0;       // approx half-diagonal (m)
 	bool loaded = false;
 	std::vector<float> heights; int gw = 0, gh = 0; // for height queries
+	MeshData pending;                  // built at load, uploaded once level overlaps are resolved
+	std::vector<std::pair<double, double>> vertLatLon;
 };
 
 class Terrain

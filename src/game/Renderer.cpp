@@ -386,6 +386,7 @@ void Renderer::DrawTerrain()
 		sPatch_.Set("uDepthBias", kLevelBias * (p.zoom - 8));
 		p.imagery.Bind(0);
 		p.water.Bind(3);
+		sPatch_.Set("uTexSize", Vec2{(float)p.imagery.w, (float)p.imagery.h});
 		p.mesh.Draw();
 	}
 	glColorMaski(1, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -904,6 +905,8 @@ void Renderer::Atmosphere()
 	SetCommon(sAtmo_, logF_, sunDir_, earthRel_);
 	sAtmo_.Set("uInvViewProj", rayInv_);
 	sAtmo_.Set("uScene", 0);
+	static const char* dbg = std::getenv("ORB_ATMO_DEBUG");
+	sAtmo_.Set("uDebug", dbg ? std::atoi(dbg) : 0);
 	sAtmo_.Set("uDist", 1);
 	glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, scene_.color[0]);
 	glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, scene_.color[1]);

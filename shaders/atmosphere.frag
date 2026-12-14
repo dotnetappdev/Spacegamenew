@@ -4,6 +4,7 @@ out vec4 oColor;
 uniform sampler2D uScene;
 uniform sampler2D uDist;
 uniform mat4 uInvViewProj;
+uniform int uDebug;
 const int STEPS = 20;
 
 vec2 RaySphere(vec3 o, vec3 d, float r)
@@ -76,5 +77,7 @@ void main()
 	{
 		result += vec3(4000.0) * smoothstep(0.99996, 0.99999, dot(dir, L));
 	}
+	if (uDebug == 1) result = scene;
+	if (uDebug == 2) result = vec3(fract(dist / 1000.0), fract(dist / 100000.0), sky ? 1.0 : 0.0);
 	oColor = vec4(result, 1.0);
 }
