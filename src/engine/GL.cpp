@@ -70,7 +70,7 @@ GLint Shader::Loc(const char* name)
 	return l;
 }
 
-bool Texture::LoadFile(const std::string& path, bool srgb, bool mipmaps, bool clampEdges, int maxSize)
+bool Texture::LoadFile(const std::string& path, bool srgb, bool mipmaps, bool clampEdges, int maxSize, const std::function<void(unsigned char*, int, int)>& process)
 {
 	int n = 0;
 	stbi_set_flip_vertically_on_load(0);
@@ -94,6 +94,7 @@ bool Texture::LoadFile(const std::string& path, bool srgb, bool mipmaps, bool cl
 		use = scaled.data();
 		w = nw; h = nh;
 	}
+	if (process) process(use, w, h);
 	glGenTextures(1, &id);
 	glBindTexture(GL_TEXTURE_2D, id);
 	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);

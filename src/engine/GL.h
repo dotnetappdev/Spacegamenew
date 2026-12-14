@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include <unordered_map>
+#include <functional>
 
 std::string ReadTextFile(const std::string& path);
 std::string AssetPath(const std::string& rel);
@@ -31,7 +32,8 @@ struct Texture
 {
 	GLuint id = 0;
 	int w = 0, h = 0;
-	bool LoadFile(const std::string& path, bool srgb, bool mipmaps = true, bool clampEdges = false, int maxSize = 0);
+	/** process (optional) may edit the RGBA8 pixels before upload. */
+	bool LoadFile(const std::string& path, bool srgb, bool mipmaps = true, bool clampEdges = false, int maxSize = 0, const std::function<void(unsigned char*, int, int)>& process = nullptr);
 	bool Load16(const std::string& path, std::vector<unsigned short>& outData);
 	void Bind(int unit) const { glActiveTexture(GL_TEXTURE0 + unit); glBindTexture(GL_TEXTURE_2D, id); }
 	void CreateSolid(unsigned char r, unsigned char g, unsigned char b, unsigned char a = 255);

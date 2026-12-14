@@ -13,7 +13,7 @@ void main()
 {
 	vec4 w = uModel * vec4(aPos, 1.0);
 	vWorld = w.xyz;
-	vNormal = mat3(uModel) * aNrm;
+	vNormal = transpose(inverse(mat3(uModel))) * aNrm;
 	vCol = aCol;
 	vUV = aUV;
 	gl_Position = LogDepthClip(uViewProj * w);

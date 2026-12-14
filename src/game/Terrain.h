@@ -13,6 +13,7 @@ struct TerrainPatch
 	Orb::V3 originEcef;      // patch centre (ECEF metres)
 	Mesh mesh;
 	Texture imagery;
+	Texture water;           // deep-water mask from bathymetry (R8)
 	double radius = 0;       // approx half-diagonal (m)
 	bool loaded = false;
 	std::vector<float> heights; int gw = 0, gh = 0; // for height queries

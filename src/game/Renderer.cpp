@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 
 using namespace Orb;
@@ -86,6 +87,9 @@ void Renderer::Resize(int w, int h)
 	h_ = std::max(h, 16);
 	scene_.Create(w_, h_, {GL_RGBA16F, GL_R32F}, true);
 	atmo_.Create(w_, h_, {GL_RGBA16F}, false);
+	glBindFramebuffer(GL_FRAMEBUFFER, atmo_.fbo);
+	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, scene_.depth, 0);
+	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	for (auto& b : bloom_) b.Release();
 	bloom_.clear();
 	int bw = w_ / 2, bh = h_ / 2;
@@ -261,10 +265,22 @@ void Renderer::Render(World& w, const CameraState& cam, const RenderOptions& opt
 	DrawTerrain();
 	gBias = kObjectBias;
 	DrawSites(w);
+	plumes_.clear();
 	DrawBodies(w, realTime);
+	gBias = 0;
+	glDisable(GL_BLEND);
+	glDepthMask(GL_TRUE);
+
+	// atmosphere over the opaque scene, then transparent effects on top (depth-tested against the scene)
+	Atmosphere();
+	atmo_.Bind();
+	glEnable(GL_DEPTH_TEST);
+	glDepthFunc(GL_LEQUAL);
+	gBias = kObjectBias;
 	DrawLines(w, opt);
 	DrawPoints(w, opt);
 	DrawParticles();
+	for (const PlumeCmd& c : plumes_) DrawPlumeNow(c, realTime);
 	gBias = 0;
 	glDisable(GL_BLEND);
 	glDepthMask(GL_TRUE);
@@ -351,12 +367,16 @@ void Renderer::DrawTerrain()
 	sPatch_.Set("uImagery", 0);
 	sPatch_.Set("uNight", 1); tNight_.Bind(1);
 	sPatch_.Set("uSpec", 2); tSpec_.Bind(2);
+	sPatch_.Set("uWater", 3);
 	glEnable(GL_BLEND);
 	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 	glColorMaski(1, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
 	const double camAlt = cam_.posEcef.Len() - kRe;
+	static const char* dbgMaxZoom = std::getenv("ORB_TERRAIN_MAXZOOM");
+	const int maxZoom = dbgMaxZoom ? std::atoi(dbgMaxZoom) : 99;
 	for (auto& p : terrain_.Patches())
 	{
+		if (p.zoom > maxZoom) continue;
 		const double d = (p.originEcef - cam_.posEcef).Len();
 		// skip patches far over the horizon or too small to matter
 		const double horizon = std::sqrt(std::max(0.0, 2 * kRe * std::max(camAlt, 100.0))) + p.radius * 1.2;
@@ -365,6 +385,7 @@ void Renderer::DrawTerrain()
 		sPatch_.Set("uOrigin", Rel(p.originEcef));
 		sPatch_.Set("uDepthBias", kLevelBias * (p.zoom - 8));
 		p.imagery.Bind(0);
+		p.water.Bind(3);
 		p.mesh.Draw();
 	}
 	glColorMaski(1, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -434,6 +455,33 @@ void Renderer::DrawSites(World& w)
 
 void Renderer::DrawPlume(const Mat4& xf, int kind, float throttle, float alt, double realTime, float scale)
 {
+	(void)realTime;
+	// world position of the nozzle, for haze attenuation
+	const V3 at = cam_.posEcef + V3(xf.m[12], xf.m[13], xf.m[14]);
+	plumes_.push_back({xf, kind, throttle, alt, scale, ViewTransmittance(at)});
+}
+
+float Renderer::ViewTransmittance(const V3& ecef) const
+{
+	// optical depth of the camera -> object segment (Rayleigh + Mie, green channel)
+	const int n = 8;
+	double od = 0;
+	const V3 d = ecef - cam_.posEcef;
+	const double len = d.Len();
+	for (int i = 0; i < n; ++i)
+	{
+		const V3 x = cam_.posEcef + d * ((i + 0.5) / n);
+		const double h = std::max(0.0, x.Len() - kRe);
+		od += (13.5e-6 * std::exp(-h / 8000.0) + 21e-6 * 1.1 * std::exp(-h / 1200.0)) * len / n;
+	}
+	return (float)std::exp(-od);
+}
+
+void Renderer::DrawPlumeNow(const PlumeCmd& c, double realTime)
+{
+	const Mat4& xf = c.xf;
+	const int kind = c.kind;
+	const float throttle = c.throttle, alt = c.alt, scale = c.scale;
 	// kind: 0 kerolox (orange), 1 hydrolox SSME (blue-white, diamonds), 2 solid (bright), 3 vacuum kerolox, 4 small RCS/OMS
 	const float vac = (float)Clamp(alt / 60000.0, 0.0, 1.0);
 	Vec3 plume, core;
@@ -454,7 +502,7 @@ void Renderer::DrawPlume(const Mat4& xf, int kind, float throttle, float alt, do
 	sPlume_.Set("uPlumeColor", plume);
 	sPlume_.Set("uCoreColor", core);
 	sPlume_.Set("uTime", (float)std::fmod(realTime, 1000.0));
-	sPlume_.Set("uIntensity", inten * (0.5f + 0.5f * throttle) * (1.0f - 0.6f * vac));
+	sPlume_.Set("uIntensity", inten * (0.5f + 0.5f * throttle) * (1.0f - 0.6f * vac) * c.transmit);
 	sPlume_.Set("uDiamonds", diamonds);
 	sPlume_.Set("uVacuum", vac);
 	glEnable(GL_BLEND);
@@ -847,9 +895,11 @@ void Renderer::DrawParticles()
 // ---------------------------------------------------------------------------
 // Post: atmosphere -> bloom -> tonemap
 // ---------------------------------------------------------------------------
-void Renderer::PostProcess(const RenderOptions& opt)
+void Renderer::Atmosphere()
 {
 	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_BLEND);
+	glDepthMask(GL_FALSE);
 	atmo_.Bind();
 	SetCommon(sAtmo_, logF_, sunDir_, earthRel_);
 	sAtmo_.Set("uInvViewProj", rayInv_);
@@ -858,7 +908,12 @@ void Renderer::PostProcess(const RenderOptions& opt)
 	glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, scene_.color[0]);
 	glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, scene_.color[1]);
 	DrawFullscreen();
+	glDepthMask(GL_TRUE);
+}
 
+void Renderer::PostProcess(const RenderOptions& opt)
+{
+	glDisable(GL_DEPTH_TEST);
 	// bloom chain
 	GLuint src = atmo_.color[0];
 	int sw = w_, sh = h_;

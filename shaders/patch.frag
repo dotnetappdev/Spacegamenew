@@ -5,17 +5,20 @@ in vec4 vCol;
 in float vFlogz;
 layout(location = 0) out vec4 oColor;
 layout(location = 1) out float oDist;
-uniform sampler2D uImagery, uNight, uSpec;
+uniform sampler2D uImagery, uNight, uSpec, uWater;
 void main()
 {
 	vec3 N = normalize(vNormal);
 	vec3 L = uSunDir;
 	vec3 V = normalize(-vWorld);
-	vec3 albedo = texture(uImagery, vUV).rgb;
-	// no-data (black) tiles: let the coarser level show through
-	float valid = smoothstep(0.008, 0.03, albedo.r + albedo.g + albedo.b);
+	vec4 img = texture(uImagery, vUV);
+	vec3 albedo = img.rgb;
+	float valid = img.a;   // feathered no-data mask baked at load time
 	if (valid * vCol.x < 0.01) discard;
-	float water = texture(uSpec, vCol.yz).r;
+	// open water: replace the mosaic's ocean with the globe's ocean tone (same as the Earth shader)
+	float deep = texture(uWater, vUV).r;
+	albedo = mix(albedo, vec3(0.013, 0.044, 0.178), deep);
+	float water = max(texture(uSpec, vCol.yz).r * 0.5, deep);
 	vec3 up = normalize(vWorld - uEarthCenter);
 	vec3 sunCol = SunTransmittance(vWorld - uEarthCenter, L) * uSunIntensity;
 	float NdL = dot(up, L);

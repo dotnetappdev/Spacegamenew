@@ -62,8 +62,65 @@ bool Terrain::Load(const std::string& dir, int maxTexSize)
 		std::vector<unsigned short> dem;
 		if (!demTex.Load16(dir + "/" + Field(o, "dem"), dem)) { std::fprintf(stderr, "missing dem for %s\n", p.id.c_str()); continue; }
 		const int dw = demTex.w, dh = demTex.h;
-		if (!p.imagery.LoadFile(dir + "/" + Field(o, "image"), true, true, true, maxTexSize)) continue;
+		// alpha = distance from no-data (black) pixels, so imagery gaps fade softly into the coarser level
+		auto feather = [](unsigned char* px, int w, int h) {
+			std::vector<float> d((size_t)w * h);
+			bool any = false;
+			for (size_t i = 0; i < d.size(); ++i)
+			{
+				const bool invalid = px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2] < 24;
+				d[i] = invalid ? 0.0f : 1e9f;
+				any |= invalid;
+			}
+			if (!any) return;
+			// two-pass chamfer distance transform
+			for (int y = 0; y < h; ++y)
+				for (int x = 0; x < w; ++x)
+				{
+					float& v = d[(size_t)y * w + x];
+					if (x > 0) v = std::min(v, d[(size_t)y * w + x - 1] + 1.0f);
+					if (y > 0) v = std::min(v, d[(size_t)(y - 1) * w + x] + 1.0f);
+					if (x > 0 && y > 0) v = std::min(v, d[(size_t)(y - 1) * w + x - 1] + 1.414f);
+					if (x + 1 < w && y > 0) v = std::min(v, d[(size_t)(y - 1) * w + x + 1] + 1.414f);
+				}
+			for (int y = h - 1; y >= 0; --y)
+				for (int x = w - 1; x >= 0; --x)
+				{
+					float& v = d[(size_t)y * w + x];
+					if (x + 1 < w) v = std::min(v, d[(size_t)y * w + x + 1] + 1.0f);
+					if (y + 1 < h) v = std::min(v, d[(size_t)(y + 1) * w + x] + 1.0f);
+					if (x + 1 < w && y + 1 < h) v = std::min(v, d[(size_t)(y + 1) * w + x + 1] + 1.414f);
+					if (x > 0 && y + 1 < h) v = std::min(v, d[(size_t)(y + 1) * w + x - 1] + 1.414f);
+				}
+			const float band = std::max(16.0f, w / 10.0f);
+			for (size_t i = 0; i < d.size(); ++i)
+			{
+				const float t = std::min(1.0f, d[i] / band);
+				px[i * 4 + 3] = (unsigned char)(255.0f * t * t * (3 - 2 * t));
+			}
+		};
+		if (!p.imagery.LoadFile(dir + "/" + Field(o, "image"), true, true, true, maxTexSize, feather)) continue;
 
+		{
+			// deep water mask from bathymetry: open ocean gets uniform shading so mosaic seams in the water vanish
+			std::vector<unsigned char> m((size_t)dw * dh);
+			for (size_t i = 0; i < m.size(); ++i)
+			{
+				const double hh = dem[i] * demScale + demOffset;
+				// coarse satellite mosaics have strong seams even in shallow water; aerial levels keep the surf zone
+				m[i] = (unsigned char)(255.0 * (p.zoom <= 12 ? Clamp((-hh - 0.5) / 4.0, 0.0, 1.0) : Clamp((-hh - 3.0) / 25.0, 0.0, 1.0)));
+			}
+			glGenTextures(1, &p.water.id);
+			glBindTexture(GL_TEXTURE_2D, p.water.id);
+			glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+			glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, dw, dh, 0, GL_RED, GL_UNSIGNED_BYTE, m.data());
+			glGenerateMipmap(GL_TEXTURE_2D);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+			p.water.w = dw; p.water.h = dh;
+		}
 		const double latC = TileYToLat(y0 + n / 2.0, p.zoom);
 		const double lonC = (p.lonW + p.lonE) / 2;
 		p.originEcef = LatLonToEcef(latC, lonC, 0);
@@ -116,8 +173,11 @@ bool Terrain::Load(const std::string& dir, int maxTexSize)
 				const V3 rel = pos[(size_t)j * (G + 1) + i] - p.originEcef;
 				v.pos = Vec3((float)rel.x, (float)rel.y, (float)rel.z);
 				v.uv = {(float)fu, (float)fv};
-				const double edge = std::min(std::min(fu, 1 - fu), std::min(fv, 1 - fv));
-				const float fade = (float)Clamp(edge / 0.06, 0.0, 1.0);
+				// rounded-rectangle fade; coarse levels fade over a wide band so their colour blends into the globe
+				const double ex = std::fabs(fu - 0.5) * 2, ey = std::fabs(fv - 0.5) * 2;
+				const double rr = std::pow(std::pow(ex, 4.0) + std::pow(ey, 4.0), 0.25);
+				const double band = p.zoom <= 9 ? 0.45 : (p.zoom <= 12 ? 0.3 : (p.zoom <= 14 ? 0.18 : 0.12));
+				const float fade = (float)Clamp((1.0 - rr) / band, 0.0, 1.0);
 				v.col = Vec4{fade * fade * (3 - 2 * fade), (float)((lon + 180.0) / 360.0), (float)(0.5 - lat / 180.0), 0};
 				md.v.push_back(v);
 			}

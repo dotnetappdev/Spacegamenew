@@ -58,6 +58,11 @@ private:
 	void UpdateParticles(Orb::World& w, double dt);
 	void DrawParticles();
 	void PostProcess(const RenderOptions& opt);
+	void Atmosphere();
+	struct PlumeCmd { Mat4 xf; int kind; float throttle, alt, scale, transmit; };
+	void DrawPlumeNow(const PlumeCmd& c, double realTime);
+	float ViewTransmittance(const Orb::V3& ecef) const;
+	std::vector<PlumeCmd> plumes_;
 
 	Vec3 Rel(const Orb::V3& ecef) const;
 	Mat4 BodyFrame(const Orb::World& w, const Orb::Body& b) const;

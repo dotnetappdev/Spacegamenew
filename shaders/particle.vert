@@ -9,8 +9,8 @@ out vec3 vWorld;
 out float vFlogz;
 void main()
 {
-	vec2 corner = vec2((gl_VertexID == 1 || gl_VertexID == 2 || gl_VertexID == 4) ? 1.0 : -1.0, (gl_VertexID >= 2 && gl_VertexID <= 4) ? 1.0 : -1.0);
-	if (gl_VertexID == 5) corner = vec2(-1.0, 1.0);
+	const vec2 kCorners[6] = vec2[6](vec2(-1, -1), vec2(1, -1), vec2(1, 1), vec2(-1, -1), vec2(1, 1), vec2(-1, 1));
+	vec2 corner = kCorners[gl_VertexID];
 	vUV = corner * 0.5 + 0.5;
 	vParams = aParams;
 	vec3 w = aPos + (uCamRight * corner.x + uCamUp * corner.y) * aParams.x;
