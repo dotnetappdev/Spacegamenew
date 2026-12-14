@@ -686,7 +686,7 @@ void Renderer::DrawLines(World& w, const RenderOptions& opt)
 		for (auto& bp : w.bodies)
 		{
 			const Body& b = *bp;
-			if (b.trailEcef.size() < 2 || b.kind == Kind::Station || b.kind == Kind::Fairing) continue;
+			if (b.trailEcef.size() < 2 || b.kind == Kind::Station || b.kind == Kind::Fairing || b.state == State::Docked) continue;
 			pts.clear();
 			for (const V3& p : b.trailEcef) pts.push_back(Rel(p));
 			if (b.Active()) pts.push_back(Rel(w.EciToEcef(b.r)));
@@ -703,7 +703,9 @@ void Renderer::DrawLines(World& w, const RenderOptions& opt)
 		for (auto& bp : w.bodies)
 		{
 			const Body& b = *bp;
-			const bool show = b.kind == Kind::Station || (b.id == w.focusId && b.Active() && b.Altitude() > 90000);
+			bool show = b.kind == Kind::Station || (b.id == w.focusId && b.Active() && b.Altitude() > 90000);
+			// the orbit line runs straight through the vehicle: hide it in close-up views
+			if ((w.EciToEcef(b.r) - cam_.posEcef).Len() < 20000) show = false;
 			if (!show) continue;
 			const OrbitElems o = ComputeOrbit(b.r, b.v);
 			if (!o.bound || o.peri < -kRe * 0.9) continue;

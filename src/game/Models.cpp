@@ -389,9 +389,9 @@ void ModelLibrary::Build()
 				for (int wing = -1; wing <= 1; wing += 2)
 				{
 					const float z = (side ? 1.f : -1.f) * (38.0f + pair * 14.0f);
-					a.Append(Box(Vec3(11.6f, 0.08f, 35.0f), Col(0.42f, 0.27f, 0.10f, 0.3f)), Mat4::Translate(Vec3(0, wing * 19.0f, z)) * Mat4::RotateX(1.5708f));
+					a.Append(Box(Vec3(11.6f, 0.08f, 35.0f), Col(0.10f, 0.075f, 0.05f, 0.32f)), Mat4::Translate(Vec3(0, wing * 19.0f, z)) * Mat4::RotateX(1.5708f));
 				}
-			iss.Add(side ? "arraysStbd" : "arraysPort", a, Mat4::Translate(Vec3(0, 4.5f, 0)), 0.5f);
+			iss.Add(side ? "arraysStbd" : "arraysPort", a, Mat4::Translate(Vec3(0, 4.5f, 0)), 0.35f);
 		}
 	}
 	// ---------------- Drone ship (origin = deck centre) ----------------

@@ -88,9 +88,18 @@ void Hud::StageBlock(ImDrawList* dl, ImVec2 o, const char* title, const World& w
 	Gauge(dl, ImVec2(o.x + 70, o.y + 60), r, (float)(speed / 28000.0), v, "KM/H", "SPEED");
 	if (b) std::snprintf(v, sizeof v, alt < 10 ? "%.2f" : (alt < 100 ? "%.1f" : "%.0f"), alt);
 	Gauge(dl, ImVec2(o.x + 215, o.y + 60), r, (float)(alt / 600.0), v, "KM", "ALTITUDE");
-	PropBar(dl, ImVec2(o.x + 10, o.y + 128), 140, "LOX", (float)propFrac, kLox);
-	PropBar(dl, ImVec2(o.x + 160, o.y + 128), 140, "RP-1", (float)propFrac * 0.98f, kFuel);
-	if (b && b->kind == Kind::Orbiter) { /* hydrolox for the orbiter's ET is gone, show OMS */ }
+	if (b && b->kind == Kind::ShuttleStack)
+	{
+		PropBar(dl, ImVec2(o.x + 10, o.y + 128), 140, "LOX", (float)propFrac, kLox);
+		PropBar(dl, ImVec2(o.x + 160, o.y + 128), 140, "LH2", (float)propFrac, kFuel);
+	}
+	else if (b && (b->kind == Kind::Orbiter || b->kind == Kind::Capsule))
+		PropBar(dl, ImVec2(o.x + 10, o.y + 128), 290, b->kind == Kind::Orbiter ? "OMS" : "RCS", (float)propFrac, kFuel);
+	else if (b && b->kind != Kind::Station)
+	{
+		PropBar(dl, ImVec2(o.x + 10, o.y + 128), 140, "LOX", (float)propFrac, kLox);
+		PropBar(dl, ImVec2(o.x + 160, o.y + 128), 140, "RP-1", (float)propFrac, kFuel);
+	}
 	TextAt(dl, small, 15, ImVec2(o.x + 10, o.y + 142), kDim, phase.c_str());
 }
 
@@ -177,7 +186,7 @@ std::string Hud::Draw(World& w, HudState& s, float fps)
 		TextCentered(dl, huge, 52, ImVec2(W / 2, H - 52), kWhite, buf);
 		const char* mission = w.cfg.type == MissionType::Falcon ? (w.cfg.payloadStarlink ? "STARLINK MISSION" : "ISS CARGO MISSION") : (w.cfg.rendezvousISS ? "SHUTTLE ISS ASSEMBLY FLIGHT" : "SHUTTLE ORBITAL FLIGHT");
 		TextCentered(dl, small, 16, ImVec2(W / 2, H - 92), kDim, mission);
-		Timeline(dl, w, ImVec2(W / 2, H - 140), std::min(W - 820.0f, 640.0f));
+		if (W - 820.0f > 240.0f) Timeline(dl, w, ImVec2(W / 2, H - 140), std::min(W - 820.0f, 640.0f));
 	}
 
 	// event log (top left)

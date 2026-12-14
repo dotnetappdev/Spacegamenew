@@ -1105,6 +1105,12 @@ public:
 			b.phase = "ROLLOUT";
 			b.enginesOn = 0;
 			b.liftAccel = V3();
+			{
+				// main gear on the ground: derotate until the nose gear touches down
+				const V3 up = b.r.Norm();
+				V3 level = Reject(b.att, up);
+				if (level.Len() > 1e-6) b.att = SlewDir(b.att, level.Norm(), 3.0 * kDeg * dt);
+			}
 			const V3 vAir = w.AirVelocity(b);
 			const double sp = vAir.Len();
 			if (!chuteOut && sp < 95) { chuteOut = true; b.chute = true; w.Log("Drag chute deployed", b.id); }

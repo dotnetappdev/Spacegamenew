@@ -40,6 +40,8 @@ void Game::Start(const MissionConfig& cfg)
 	lastFocus_ = -1;
 	inMenu = false;
 	groundCam_ = V3();
+	dockMet_ = -1;
+	autoDeorbitDone_ = false;
 }
 
 void Game::FastForward(double met)
@@ -48,6 +50,14 @@ void Game::FastForward(double met)
 	{
 		const double step = std::min(met - world->Met(), std::min(world->SafeWarpLimit() / 10.0 + 0.5, 20.0));
 		world->Step(std::max(step, 0.02));
+		if (world->cfg.type == MissionType::Shuttle && !autoDeorbitDone_)
+			for (auto& b : world->bodies)
+			{
+				if (b->kind != Kind::Orbiter) continue;
+				if (b->state == State::Docked && dockMet_ < 0) dockMet_ = world->Met();
+				const bool due = world->cfg.rendezvousISS ? (dockMet_ > 0 && world->Met() > dockMet_ + 3600) : b->phase == "ON ORBIT";
+				if (due) { world->CommandDeorbit(world->cfg.runway); autoDeorbitDone_ = true; }
+			}
 	}
 }
 
@@ -285,6 +295,23 @@ void Game::Frame(double realDt, int fbW, int fbH)
 			simDt = std::min(realDt, 0.1) * kWarps[warpIdx_];
 			world->Step(simDt);
 		}
+		// Shuttle flight plan: one hour docked to the ISS (or reaching orbit without the ISS), then deorbit
+		// to the planned runway. The player can pick another runway at any time with D.
+		if (world->cfg.type == MissionType::Shuttle && !autoDeorbitDone_)
+		{
+			for (auto& b : world->bodies)
+			{
+				if (b->kind != Kind::Orbiter || b->manual) continue;
+				if (b->state == State::Docked && dockMet_ < 0) dockMet_ = world->Met();
+				const bool due = world->cfg.rendezvousISS ? (dockMet_ > 0 && world->Met() > dockMet_ + 3600) : b->phase == "ON ORBIT";
+				if (due)
+				{
+					world->CommandDeorbit(world->cfg.runway);
+					autoDeorbitDone_ = true;
+				}
+			}
+		}
+		if (hud.deorbitMenu) autoDeorbitDone_ = true;
 		if (world->focusId != lastFocus_)
 		{
 			lastFocus_ = world->focusId;

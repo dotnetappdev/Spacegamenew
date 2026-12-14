@@ -54,4 +54,6 @@ private:
 	int lastFocus_ = -1;
 	Orb::V3 groundCam_;
 	Orb::V3 smoothFocus_;
+	double dockMet_ = -1;
+	bool autoDeorbitDone_ = false;
 };
