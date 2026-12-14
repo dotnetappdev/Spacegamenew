@@ -12,6 +12,7 @@ vec3 Aces(vec3 x)
 void main()
 {
 	vec3 c = texture(uScene, vUV).rgb + texture(uBloom, vUV).rgb * uBloomStrength;
+	if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0);
 	c = Aces(c * uExposure);
 	vec2 q = vUV - 0.5;
 	c *= 1.0 - dot(q, q) * 0.35;                 // vignette

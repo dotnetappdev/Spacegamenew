@@ -387,6 +387,8 @@ void Renderer::DrawTerrain()
 		p.imagery.Bind(0);
 		p.water.Bind(3);
 		sPatch_.Set("uTexSize", Vec2{(float)p.imagery.w, (float)p.imagery.h});
+		// the global city-lights map is ~4 km per texel: only meaningful on the coarse levels
+		sPatch_.Set("uLightsScale", p.zoom <= 9 ? 0.6f : (p.zoom <= 12 ? 0.3f : 0.0f));
 		p.mesh.Draw();
 	}
 	glColorMaski(1, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -754,6 +756,46 @@ void Renderer::DrawPoints(World& w, const RenderOptions& opt)
 			const bool l = lit(p);
 			const float b = l ? (float)Clamp(2.5e6 / d, 0.25, 3.0) : 0.04f;
 			add(p, Vec3(0.75f, 0.85f, 1.0f) * b, l ? 2.5f : 1.5f);
+		}
+	}
+	// runway edge lights, threshold lights and pad floodlights (brighter at night)
+	{
+		const double camAlt = cam_.posEcef.Len() - kRe;
+		if (camAlt < 60000)
+		{
+			for (const Site& r : Runways())
+			{
+				const V3 c = LatLonToEcef(r.lat, r.lon, r.elev + 1.0);
+				const double d = (c - cam_.posEcef).Len();
+				if (d > 60000) continue;
+				const Enu e = LocalFrame(c);
+				const double a = r.heading * kDeg;
+				const V3 along = e.north * std::cos(a) + e.east * std::sin(a);
+				const V3 side = Cross(e.up, along);
+				const bool night = Dot(c.Norm(), sd) < 0.05;
+				const float k = night ? 1.0f : 0.15f;
+				const int n = (int)(r.length / 60.0);
+				for (int i = 0; i <= n; ++i)
+				{
+					const double s = -r.length / 2 + r.length * i / n;
+					for (int sgn = -1; sgn <= 1; sgn += 2)
+						add(c + along * s + side * (sgn * (r.width / 2 + 3)), Vec3(1.0f, 0.85f, 0.55f) * (3.0f * k), 2.5f);
+				}
+				for (int i = -8; i <= 8; ++i)
+					for (int end = -1; end <= 1; end += 2)
+						add(c + along * (end * (r.length / 2 + 2)) + side * (i * r.width / 17.0), (end < 0 ? Vec3(0.3f, 1.0f, 0.4f) : Vec3(1.0f, 0.2f, 0.15f)) * (3.0f * k), 2.5f);
+			}
+			for (const Site& s : LaunchSites())
+			{
+				const V3 c = LatLonToEcef(s.lat, s.lon, s.elev + 30.0);
+				if ((c - cam_.posEcef).Len() > 60000 || Dot(c.Norm(), sd) > 0.05) continue;
+				const Enu e = LocalFrame(c);
+				for (int i = 0; i < 4; ++i)
+				{
+					const double a = i * kPi / 2 + 0.4;
+					add(c + (e.east * std::cos(a) + e.north * std::sin(a)) * 180.0, Vec3(1.0f, 0.95f, 0.85f) * 12.0f, 4.0f);
+				}
+			}
 		}
 	}
 	// ISS as a bright point when far away

@@ -1,0 +1,14 @@
+# Site imagery and elevation credits
+
+The patches in this folder were baked by `tools/bake_sites.py`.
+
+- **Aerial imagery (zoom 14–16, US sites):** U.S. Geological Survey, The National Map, USGS Imagery Only.
+  Public domain.
+- **Satellite imagery (zoom 9–12, and all levels at the transoceanic abort sites):**
+  Sentinel-2 cloudless 2016 by EOX IT Services GmbH (https://s2maps.eu), licensed CC BY 4.0.
+  Contains modified Copernicus Sentinel data 2016.
+- **Elevation and bathymetry:** AWS Terrain Tiles (Terrarium encoding), from the Mapzen terrain dataset.
+  Sources include SRTM and GMTED (USGS/NASA), ETOPO1 and GEBCO (NOAA, GEBCO), the USGS 3DEP/NED and others;
+  see https://github.com/tilezen/joerd/blob/master/docs/attribution.md for the full list.
+
+Pads and runways are flattened into the elevation at load time by the game.

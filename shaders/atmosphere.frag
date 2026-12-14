@@ -20,6 +20,7 @@ vec2 RaySphere(vec3 o, vec3 d, float r)
 void main()
 {
 	vec3 scene = texture(uScene, vUV).rgb;
+	if (any(isnan(scene)) || any(isinf(scene))) scene = vec3(0.0);
 	float dist = texture(uDist, vUV).r;
 	vec4 p = uInvViewProj * vec4(vUV * 2.0 - 1.0, 1.0, 1.0);
 	vec3 dir = normalize(p.xyz / p.w);
@@ -77,6 +78,9 @@ void main()
 	{
 		result += vec3(4000.0) * smoothstep(0.99996, 0.99999, dot(dir, L));
 	}
+	// guard the HDR chain: one inf/NaN pixel would smear through bloom
+	if (any(isnan(result)) || any(isinf(result))) result = vec3(0.0);
+	result = min(result, vec3(30000.0));
 	if (uDebug == 1) result = scene;
 	if (uDebug == 2) result = vec3(fract(dist / 1000.0), fract(dist / 100000.0), sky ? 1.0 : 0.0);
 	oColor = vec4(result, 1.0);

@@ -52,7 +52,7 @@ vec3 Shade(vec3 albedo, float rough, float metal, vec3 N, vec3 V, vec3 L, vec3 l
 {
 	vec3 H = normalize(V + L);
 	float NdL = max(dot(N, L), 0.0), NdV = max(dot(N, V), 1e-3), NdH = max(dot(N, H), 0.0), VdH = max(dot(V, H), 0.0);
-	float a = rough * rough, a2 = a * a;
+	float a = max(rough * rough, 0.02), a2 = a * a;   // floor keeps highlights inside half-float range
 	float d = NdH * NdH * (a2 - 1.0) + 1.0;
 	float D = a2 / (PI * d * d);
 	float k = (rough + 1.0) * (rough + 1.0) / 8.0;

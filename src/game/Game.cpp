@@ -246,7 +246,12 @@ CameraState Game::MakeCamera(int w, int h)
 		c.up = F(c.posEcef.Norm());
 		// zoom with distance (long lens tracking)
 		const double d = (target - c.posEcef).Len();
-		c.fovY = (float)std::clamp(2.0 * std::atan(220.0 / std::max(d, 1.0)), 0.02, 1.0) * (dist_ / 160.0f > 0 ? 1.0f : 1.0f);
+		// long-lens tracking: keep the vehicle (plus room for its plume) a good size in frame
+		const Body* fb = world->Find(world->focusId);
+		double size = 70.0;
+		if (fb && (fb->kind == Kind::Orbiter || fb->kind == Kind::Booster)) size = 55.0;
+		if (fb && fb->Powered()) size *= 2.5;
+		c.fovY = (float)std::clamp(2.0 * std::atan(size / std::max(d, 1.0)), 0.004, 1.0);
 		break;
 	}
 	case CamMode::Orbital:

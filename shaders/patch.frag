@@ -7,6 +7,7 @@ layout(location = 0) out vec4 oColor;
 layout(location = 1) out float oDist;
 uniform sampler2D uImagery, uNight, uSpec, uWater;
 uniform vec2 uTexSize;
+uniform float uLightsScale;
 void main()
 {
 	vec3 N = normalize(vNormal);
@@ -37,7 +38,10 @@ void main()
 	col += Shade(albedo, 0.16, 0.0, up, V, L, sunCol) * water * 0.6;
 	col += albedo * sunCol * 0.015 * clamp(NdL + 0.3, 0.0, 1.0);
 	vec3 lights = texture(uNight, vCol.yz).rgb;
-	col += lights * lights * (1.0 - smoothstep(-0.12, 0.08, NdL)) * 0.9;
+	float nightW = 1.0 - smoothstep(-0.12, 0.08, NdL);
+	col += lights * lights * nightW * 0.9 * uLightsScale;
+	// moon/starlight so the ground never goes fully black
+	col += albedo * vec3(0.010, 0.012, 0.018) * nightW;
 	oColor = vec4(col, vCol.x * valid);
 	oDist = length(vWorld);
 	gl_FragDepth = LogDepthFrag(vFlogz);
