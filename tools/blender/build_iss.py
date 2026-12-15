@@ -87,6 +87,53 @@ print('after decimate', total, 'faces', round(time.time() - t0, 1), 's')
 def is_array(o):
     n = o.name.lower()
     return ('solar' in n or 'saw' in n or 'irosa' in n or 'array' in n) and 'radiator' not in n and 'russian' not in n and 'sm_' not in n and 'fgb' not in n
+import numpy as _np
+def principal_normal(o):
+    S = _np.zeros((3, 3))
+    for p in o.data.polygons:
+        n = _np.array(p.normal); S += p.area * _np.outer(n, n)
+    w, v = _np.linalg.eigh(S)
+    return v[:, -1], w[-1] / max(1e-9, w.sum())
+# The source poses the main wings at a 90 degree beta angle (cells facing along the truss). Re-pose every wing,
+# together with the IROSA panels and fittings mounted on it, to beta = 0 (cells facing +X) by turning it about
+# its long axis, so the renderer only has to turn the alpha joints toward the Sun.
+import re
+WINGS = {}
+for o in meshes:
+    m = re.match(r'^(P4|P6|S4|S6)_(?:Array_)?(\d[AB])(?:_Array)?$', o.name)
+    if m:
+        WINGS[m.group(1) + m.group(2)] = o
+def wing_key(name):
+    m = re.match(r'^(P4|P6|S4|S6)_(?:Array_)?(\d[AB])', name)
+    if m:
+        return m.group(1) + m.group(2)
+    m = re.search(r'([PS])(\d)(\d[AB])', name)   # IROSA_..._P44A -> P4 + 4A
+    if m and 'IROSA' in name:
+        return m.group(1) + m.group(2) + m.group(3)
+    return None
+for key, w in WINGS.items():
+    n, q = principal_normal(w)
+    vs = [v.co for v in w.data.vertices]
+    mn = V((min(v.x for v in vs), min(v.y for v in vs), min(v.z for v in vs)))
+    mx = V((max(v.x for v in vs), max(v.y for v in vs), max(v.z for v in vs)))
+    ext = mx - mn
+    axis = max(range(3), key=lambda k: ext[k])            # long axis of the wing
+    ax = V((1 if axis == 0 else 0, 1 if axis == 1 else 0, 1 if axis == 2 else 0))
+    nn = V((float(n[0]), float(n[1]), float(n[2])))
+    # angle about the long axis taking the panel normal onto the X axis (either face)
+    tgt = V((1, 0, 0)) if axis != 0 else V((0, 1, 0))
+    nn = (nn - ax * nn.dot(ax)).normalized()
+    ang = math.atan2(ax.dot(nn.cross(tgt)), nn.dot(tgt))
+    if abs(ang) > math.pi / 2:
+        ang -= math.copysign(math.pi, ang)
+    # hinge: the wing root end nearest the truss centre line
+    c = (mn + mx) / 2
+    root = V(c); root[axis] = mn[axis] if abs(mn[axis]) < abs(mx[axis]) else mx[axis]
+    R = mathutils.Matrix.Translation(c) @ mathutils.Matrix.Rotation(ang, 4, ax) @ mathutils.Matrix.Translation(-c)
+    members = [o for o in meshes if wing_key(o.name) == key]
+    for o in members:
+        o.data.transform(R)
+    print('WING', key, 'long axis', 'XYZ'[axis], 'beta turn', round(math.degrees(ang), 1), 'deg,', len(members), 'objects')
 groups = {'core': [], 'arraysPort': [], 'arraysStbd': []}
 for o in meshes:
     if is_array(o):
@@ -117,12 +164,11 @@ for ob in out:
     if ob.name.startswith('arrays'):
         # rest orientation of the wings about the truss axis (renderer turns them toward the Sun)
         import math
-        nx = ny = 0.0
+        sxx = syy = sxy = 0.0
         for p in ob.data.polygons:
-            n = p.normal * p.area
-            if n.x < 0 or (abs(n.x) < 1e-9 and n.y < 0):
-                n = -n
-            nx += n.x; ny += n.y
+            n = p.normal; w = p.area
+            sxx += w * n.x * n.x; syy += w * n.y * n.y; sxy += w * n.x * n.y
+        nx, ny = math.cos(0.5 * math.atan2(2 * sxy, sxx - syy)), math.sin(0.5 * math.atan2(2 * sxy, sxx - syy))
         print('REST', ob.name, 'normal angle (deg) about Z', round(math.degrees(math.atan2(ny, nx)), 1))
 for ob in out:
     me = ob.data

@@ -849,9 +849,9 @@ void Renderer::DrawBody(World& w, const Body& b, double realTime)
 		const float ang = (float)std::atan2(Dot3(sunDir_, xAx), Dot3(sunDir_, yAx));
 		if (lib_.issHi.loaded)
 		{
-			// alpha joints turn the wings about the truss axis (through (2.2, -1.6)); at rest the wings span
-			// the zenith axis with their cells facing +X, so turn +X toward the Sun
-			const float alpha = (float)std::atan2(Dot3(sunDir_, yAx), Dot3(sunDir_, xAx));
+			// alpha joints turn the wings about the truss axis (through (2.2, -1.6)); at rest the wings lie
+			// fore-aft with their cells facing zenith (+Y), so turn +Y toward the Sun
+			const float alpha = (float)std::atan2(-Dot3(sunDir_, xAx), Dot3(sunDir_, yAx));
 			const Mat4 piv = Mat4::Translate(Vec3(2.2f, -1.6f, 0)) * Mat4::RotateZ(alpha) * Mat4::Translate(Vec3(-2.2f, 1.6f, 0));
 			DrawModel(lib_.issHi, f, posEcef, [&](const ModelPart& p) {
 				if (p.name == "arraysPort" || p.name == "arraysStbd") return piv * p.xf;

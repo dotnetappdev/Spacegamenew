@@ -42,8 +42,11 @@ def join_meshes(objs, name):
     ob.name = name
     ob.data.name = name
     for o in objs:
-        if o.name in bpy.data.objects and o.type != 'MESH':
-            bpy.data.objects.remove(o)
+        try:
+            if o.type != 'MESH':
+                bpy.data.objects.remove(o)
+        except ReferenceError:   # already joined into ob
+            pass
     return ob
 
 
@@ -126,14 +129,16 @@ def mat(name, color, rough=0.5, metal=0.0, image=None):
 def preview(path, objs, views, res=(960, 600), samples=24, bg=(0.04, 0.05, 0.07), dist=1.25):
     """Cycles preview renders (one image per view direction, stacked vertically)."""
     sc = bpy.context.scene
+    bpy.context.view_layer.update()
     mn = V((1e9,) * 3); mx = -mn
     for o in objs:
-        for c in o.bound_box:
-            w = o.matrix_world @ V(c)
+        mw = o.matrix_world
+        for v in o.data.vertices:
+            w = mw @ v.co
             mn = V(map(min, mn, w)); mx = V(map(max, mx, w))
     ctr = (mn + mx) / 2; size = (mx - mn).length
     cam = bpy.data.objects.new("pcam", bpy.data.cameras.new("pcam")); sc.collection.objects.link(cam); sc.camera = cam
-    cam.data.clip_end = size * 20; cam.data.lens = 50
+    cam.data.clip_end = size * 20; cam.data.lens = 35
     sun = bpy.data.objects.new("psun", bpy.data.lights.new("psun", "SUN")); sc.collection.objects.link(sun)
     sun.data.energy = 4.5; sun.rotation_euler = (0.9, 0.3, 0.6)
     if sc.world is None:
@@ -148,7 +153,7 @@ def preview(path, objs, views, res=(960, 600), samples=24, bg=(0.04, 0.05, 0.07)
     for i, d in enumerate(views):
         d = V(d).normalized()
         cam.location = ctr + d * size * dist
-        cam.rotation_euler = (ctr - cam.location).to_track_quat('-Z', 'Z' if abs(d.z) < 0.95 else 'Y').to_euler()
+        cam.rotation_euler = (ctr - cam.location).to_track_quat('-Z', 'Y').to_euler()
         sc.render.filepath = f"{path}_{i}.png"
         bpy.ops.render.render(write_still=True)
         outs.append(sc.render.filepath)

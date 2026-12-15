@@ -244,7 +244,24 @@ void Surface::Load(const std::string& dir, const Terrain& terrain)
 				pts.push_back({(lo - c.lonC) * c.mPerDegLon, (la - c.latC) * c.mPerDegLat});
 			}
 			if ((int)pts.size() != n || n < 2) continue;
-			if (t == 'B') { Building(c, pts, a, b, seed++); site.buildings++; }
+			if (t == 'B')
+			{
+				// pad structures (towers, service structures) are modelled by the game: skip OSM blocks there
+				double cx = 0, cy = 0;
+				for (auto& p : pts) { cx += p.x; cy += p.y; }
+				cx /= pts.size(); cy /= pts.size();
+				const double clat = c.latC + cy / c.mPerDegLat, clon = c.lonC + cx / c.mPerDegLon;
+				bool skip = false;
+				for (const auto* list : {&LaunchSites(), &BoosterLandingSites()})
+					for (const Site& st : *list)
+					{
+						const double dx = (clon - st.lon) * c.mPerDegLon, dy = (clat - st.lat) * c.mPerDegLat;
+						if (std::hypot(dx, dy) < (st.type == Site::LaunchPad ? 110.0 : 60.0)) skip = true;
+					}
+				if (skip) continue;
+				Building(c, pts, a, b, seed++);
+				site.buildings++;
+			}
 			else if (t == 'R')
 			{
 				const int mat = kind == 2 ? MRunway : (kind == 3 ? MTaxiway : MRoad);

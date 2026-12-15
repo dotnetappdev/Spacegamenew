@@ -10,6 +10,17 @@ photoreal and modelled at true scale.
 |---|---|
 | ![Booster landing at LZ-1](docs/images/booster_landing_lz1.jpg) | ![Shuttle ascent](docs/images/shuttle_ascent.jpg) |
 | ![LC-39A from 2.5 km](docs/images/cape_lc39a.jpg) | ![Orbiter rollout at the KSC Shuttle Landing Facility](docs/images/shuttle_rollout_ksc.jpg) |
+| ![Shuttle ascent with the NASA orbiter model](docs/images/shuttle_ascent_nasa_model.jpg) | ![Orbiter docked at the ISS](docs/images/shuttle_docked_iss.jpg) |
+| ![Falcon Heavy-class on the pad](docs/images/falcon_heavy_pad.jpg) | ![Falcon Heavy-class ascent](docs/images/falcon_heavy_ascent.jpg) |
+| ![Crew capsule docked at IDA-2](docs/images/iss_dragon_docked.jpg) | ![LC-39A roads and buildings](docs/images/ksc_lc39a_roads_buildings.jpg) |
+| ![The VAB from the air](docs/images/ksc_vab_aerial.jpg) | ![LZ-1 and the Cape industrial area](docs/images/booster_landing_lz1_buildings.jpg) |
+
+### Vehicle models
+
+| | | |
+|---|---|---|
+| ![Shuttle stack](docs/images/model_shuttle_stack.jpg) | ![Falcon 9-class with crew capsule](docs/images/model_falcon9_dragon.jpg) | ![Falcon Heavy-class](docs/images/model_falcon_heavy.jpg) |
+| ![Orbiter](docs/images/model_orbiter.jpg) | ![ISS](docs/images/model_iss.jpg) | ![Crew capsule](docs/images/model_dragon.jpg) |
 
 ## What's in it
 
@@ -45,7 +56,16 @@ photoreal and modelled at true scale.
   - Pads and runways are flattened into the terrain.
 - Real-time sky: the Sun, Moon and Milky Way are placed for the actual date and time, so launches can happen at day, dusk or night.
 - About 5,900 Starlink satellites in their real orbital shells (53°, 53.2°, 70°, 97.6° and 43°).
-- The ISS on its real 51.6° orbit.
+- The ISS on its real 51.6° orbit, with solar arrays that track the Sun.
+- Roads, runways, taxiways, aprons and about 2,100 buildings from OpenStreetMap around the Cape, KSC, Vandenberg and Edwards.
+  Runway markings (piano keys, touchdown zones, centrelines), road lines and lit windows at night are drawn procedurally.
+
+**Vehicles**
+- Orbiter, external tank, SRBs and ISS come from NASA's public 3D models, cleaned up and re-textured in Blender
+  (payload bay doors open on orbit, docking system, landing gear).
+- Falcon 9-class, Falcon Heavy-class and the crew/cargo capsule are original Blender models with no logos:
+  animated grid fins and landing legs, side boosters with nose cones, fairing halves, capsule nose cone.
+- Several craft can dock with the ISS at the forward port (IDA-2).
 
 **Engine**
 - Precision: true-scale ECEF world, rendered camera-relative in double precision.
@@ -119,7 +139,15 @@ Headless screenshots, used for testing:
 `tools/bake_sites.py` downloads and bakes the imagery and elevation patches listed in it into `assets/sites/`.
 It needs Python 3 with Pillow and NumPy. Set `TILE_CACHE=/some/dir` to keep a download cache.
 
+## Rebuilding the models and map data
+
+- `tools/fetch_nasa_models.sh` fetches the NASA source models; the `tools/blender/build_*.py` scripts turn them
+  (and the procedural Falcon-class and capsule models) into `assets/models/*.glb`. They need the `bpy` pip wheel
+  (Blender as a Python module) and, for Draco-compressed sources, Node with `tools/blender/undraco.mjs`.
+- `tools/blender/gallery.py` renders the studio shots above.
+- `tools/bake_osm.py --extra` downloads OpenStreetMap features into `assets/sites/*_osm.txt`.
+
 ## Credits
 
-See `assets/textures/CREDITS.md`, `assets/sites/CREDITS.md` and `assets/fonts/OFL.txt`. Vehicles are generic
-procedural models. This is a fan project with no affiliation to NASA or any launch provider.
+See `assets/textures/CREDITS.md`, `assets/sites/CREDITS.md`, `assets/models/CREDITS.md` and `assets/fonts/OFL.txt`.
+Map data © OpenStreetMap contributors (ODbL). This is a fan project with no affiliation to NASA or any launch provider.
