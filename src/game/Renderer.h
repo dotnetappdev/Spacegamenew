@@ -4,6 +4,7 @@
 #include "../sim/Sim.h"
 #include "Models.h"
 #include "Terrain.h"
+#include "Surface.h"
 #include "Starlink.h"
 #include <functional>
 #include <random>
@@ -73,6 +74,7 @@ private:
 
 	Vec3 Rel(const Orb::V3& ecef) const;
 	Mat4 BodyFrame(const Orb::World& w, const Orb::Body& b) const;
+	void DrawSurface();
 	void DrawUpperStage(const Orb::Body& b, const Mat4& s2, const Orb::V3& posEcef, float heat, const Vec3& heatDir);
 	void DrawCapsule(const Orb::Body& b, const Mat4& m, const Orb::V3& posEcef, float heat, const Vec3& heatDir, bool free);
 	/** ISS body frame (X = velocity, Y = zenith, Z = starboard) at the station's position. */
@@ -84,12 +86,13 @@ private:
 	void LineStrip(const std::vector<Vec3>& pts, const Vec4& color, GLenum mode = GL_LINE_STRIP);
 
 	int w_ = 0, h_ = 0;
-	Shader sStars_, sEarth_, sClouds_, sPatch_, sModel_, sPlume_, sParticle_, sLines_, sPoints_, sAtmo_, sBright_, sDown_, sUp_, sTone_;
+	Shader sStars_, sEarth_, sClouds_, sPatch_, sModel_, sPlume_, sParticle_, sLines_, sPoints_, sAtmo_, sBright_, sDown_, sUp_, sTone_, sOsm_;
 	Texture tDay_, tNight_, tSpec_, tNormal_, tClouds_, tStars_, tMoon_;
 	RenderTarget scene_, atmo_;
 	std::vector<RenderTarget> bloom_;
 	ModelLibrary lib_;
 	Terrain terrain_;
+	Surface surface_;
 	Starlink starlink_;
 	GLuint lineVao_ = 0, lineVbo_ = 0, pointVao_ = 0, pointVbo_ = 0, partVao_ = 0, partVbo_ = 0;
 	std::vector<Particle> particles_;

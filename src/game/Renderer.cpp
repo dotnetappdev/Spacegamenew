@@ -25,6 +25,7 @@ bool Renderer::Init(int w, int h)
 	ok &= sClouds_.Load("earth.vert", "clouds.frag");
 	ok &= sPatch_.Load("patch.vert", "patch.frag");
 	ok &= sModel_.Load("model.vert", "model.frag");
+	ok &= sOsm_.Load("patch.vert", "osm.frag");
 	ok &= sPlume_.Load("model.vert", "plume.frag");
 	ok &= sParticle_.Load("particle.vert", "particle.frag");
 	ok &= sLines_.Load("lines.vert", "lines.frag");
@@ -48,6 +49,7 @@ bool Renderer::Init(int w, int h)
 
 	lib_.Build();
 	terrain_.Load(AssetPath("assets/sites"), std::min(maxTexSize, 4096));
+	surface_.Load(AssetPath("assets/sites"), terrain_);
 
 	glGenVertexArrays(1, &lineVao_);
 	glGenBuffers(1, &lineVbo_);
@@ -349,6 +351,7 @@ void Renderer::Render(World& w, const CameraState& cam, const RenderOptions& opt
 	DrawEarth(opt, w.UnixMs());
 	DrawTerrain();
 	gBias = kObjectBias;
+	DrawSurface();
 	DrawSites(w);
 	plumes_.clear();
 	DrawBodies(w, realTime);
@@ -479,6 +482,36 @@ void Renderer::DrawTerrain()
 	glColorMaski(1, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 	glDisable(GL_BLEND);
 	// distance attachment for terrain: redraw depth-only into the distance buffer is not needed (globe distance is close enough)
+}
+
+// OpenStreetMap roads, runways, aprons and buildings around the high-detail sites
+void Renderer::DrawSurface()
+{
+	const double camAlt = cam_.posEcef.Len() - kRe;
+	if (camAlt > 80000) return;
+	for (SurfaceSite& s : surface_.Sites())
+	{
+		const double d = (s.originEcef - cam_.posEcef).Len();
+		if (d > 60000) continue;
+		if (shadowPass_)
+		{
+			if (d > 8000) continue;
+			sShadow_.Use();
+			sShadow_.Set("uLightVP", shadowVP_);
+			sShadow_.Set("uModel", Mat4::Translate(Rel(s.originEcef)));
+			s.mesh.Draw();
+			continue;
+		}
+		SetCommon(sOsm_, logF_, sunDir_, earthRel_);
+		sOsm_.Set("uViewProj", viewProj_);
+		sOsm_.Set("uOrigin", Rel(s.originEcef));
+		sOsm_.Set("uSunCol", SunColorAt(s.originEcef));
+		sOsm_.Set("uAmbient", AmbientAt(s.originEcef));
+		const Vec3 up = F(s.originEcef.Norm());
+		sOsm_.Set("uNightLights", (float)Clamp((-Dot3(sunDir_, up) + 0.02) / 0.08, 0.0, 1.0));
+		glDisable(GL_CULL_FACE);
+		s.mesh.Draw();
+	}
 }
 
 void Renderer::DrawModel(Model& m, const Mat4& world, const V3& worldEcef, const std::function<Mat4(const ModelPart&)>& anim, float soot, float heat, const Vec3& heatDir)
@@ -1203,6 +1236,7 @@ void Renderer::ShadowPass(World& w, double realTime)
 	glEnable(GL_POLYGON_OFFSET_FILL);
 	glPolygonOffset(1.5f, 3.0f);
 	shadowPass_ = true;
+	DrawSurface();
 	DrawSites(w);
 	DrawBodies(w, realTime);
 	shadowPass_ = false;
