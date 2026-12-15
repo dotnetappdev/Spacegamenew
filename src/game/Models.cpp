@@ -212,6 +212,49 @@ static MeshData Ogive(float r, float z0, float len, const Vec4& col, float a0 = 
 
 void ModelLibrary::Build()
 {
+	// photoreal models (tools/blender); the procedural versions below stay as fallbacks
+	orbiterHi.LoadGltf(AssetPath("assets/models/orbiter.glb"));
+	externalTankHi.LoadGltf(AssetPath("assets/models/external_tank.glb"));
+	srbHi.LoadGltf(AssetPath("assets/models/srb.glb"));
+	issHi.LoadGltf(AssetPath("assets/models/iss.glb"), 512);
+	falconBoosterHi.LoadGltf(AssetPath("assets/models/falcon_booster.glb"));
+	falconSideHi.LoadGltf(AssetPath("assets/models/falcon_side.glb"));
+	falconStage2Hi.LoadGltf(AssetPath("assets/models/falcon_stage2.glb"));
+	fairingHi.LoadGltf(AssetPath("assets/models/falcon_fairing.glb"));
+	dragonHi.LoadGltf(AssetPath("assets/models/dragon.glb"));
+	{
+		// landing gear for the photoreal orbiter: nose gear at z = 31.1, mains at z = 14.6 (track 6.9 m),
+		// wheel contact at y = -4.15 (the body reference point the simulation lands on)
+		const Vec4 strut = Col(0.62f, 0.62f, 0.64f, 0.3f), tyre = Col(0.03f, 0.03f, 0.03f, 0.85f), door = Col(0.03f, 0.03f, 0.035f, 0.7f);
+		MeshData g;
+		auto leg = [&](const Vec3& at, float beltY, bool nose) {
+			const float wr = nose ? 0.4f : 0.56f, wz = nose ? 0.22f : 0.3f;
+			const float top = beltY, axle = -4.15f + wr;
+			g.Append(Box(Vec3(0.28f, top - axle, 0.28f), strut), Mat4::Translate(Vec3(at.x, (top + axle) / 2, at.z)));
+			g.Append(Box(Vec3(0.1f, (top - axle) * 0.7f, 0.1f), strut), Mat4::Translate(Vec3(at.x, (top + axle) / 2, at.z + 0.6f)) * Mat4::RotateX(0.5f));
+			for (int s = -1; s <= 1; s += 2)
+			{
+				const MeshData wheel = Lathe({{0.18f, -wz}, {wr * 0.92f, -wz}, {wr, -wz * 0.6f}, {wr, wz * 0.6f}, {wr * 0.92f, wz}, {0.18f, wz}}, 24, tyre);
+				g.Append(wheel, Mat4::Translate(Vec3(at.x + s * (wz + 0.05f), axle, at.z)) * Mat4::RotateY(1.5708f));
+				g.Append(Lathe({{0.0f, -0.02f}, {0.2f, -0.02f}, {0.2f, 0.02f}}, 16, strut), Mat4::Translate(Vec3(at.x + s * (2 * wz + 0.06f), axle, at.z)) * Mat4::RotateY(1.5708f));
+			}
+			// open gear doors hanging beside the well
+			for (int s = -1; s <= 1; s += 2)
+				g.Append(Box(Vec3(0.04f, nose ? 0.7f : 1.0f, nose ? 1.6f : 2.8f), door), Mat4::Translate(Vec3(at.x + s * (nose ? 0.5f : 0.75f), beltY - (nose ? 0.35f : 0.5f), at.z)));
+		};
+		leg(Vec3(0, 0, 31.1f), -2.55f, true);
+		leg(Vec3(3.45f, 0, 14.6f), -2.75f, false);
+		leg(Vec3(-3.45f, 0, 14.6f), -2.75f, false);
+		orbiterGear.Add("gear", g, Mat4(), 0.4f);
+		// Orbiter Docking System in the forward payload bay: external airlock + docking ring (face at y = 3.3, z = 24)
+		MeshData o;
+		const Vec4 ods = Col(0.82f, 0.82f, 0.8f, 0.5f), ring = Col(0.6f, 0.6f, 0.62f, 0.35f);
+		o.Append(Lathe({{0.0f, -1.3f}, {0.95f, -1.25f}, {0.95f, 1.9f}, {0.72f, 2.25f}}, 40, ods), Mat4::Translate(Vec3(0, 0, 24.0f)) * Mat4::RotateX(-1.5708f));
+		o.Append(Lathe({{0.72f, 2.25f}, {0.8f, 2.4f}, {0.8f, 3.0f}, {0.62f, 3.3f}, {0.0f, 3.3f}}, 40, ring), Mat4::Translate(Vec3(0, 0, 24.0f)) * Mat4::RotateX(-1.5708f));
+		o.Append(Box(Vec3(4.6f, 0.25f, 0.25f), ring), Mat4::Translate(Vec3(0, -0.6f, 24.0f)));
+		orbiterOds.Add("ods", o, Mat4(), 0.3f);
+	}
+
 	const Vec4 white = Col(0.86f, 0.86f, 0.86f, 0.45f);
 	const Vec4 black = Col(0.035f, 0.035f, 0.04f, 0.55f);
 	const Vec4 engineDark = Col(0.12f, 0.12f, 0.13f, 0.35f);

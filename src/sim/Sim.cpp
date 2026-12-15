@@ -359,7 +359,7 @@ class CapsuleCtrl : public Controller
 {
 public:
 	Rendezvous rv;
-	CapsuleCtrl() { rv.isShuttle = false; rv.engines = 8; rv.dockOffset = V3(14, 0, 0); }
+	CapsuleCtrl() { rv.isShuttle = false; rv.engines = 8; rv.dockOffset = V3(21.15, -6.07, 0); } // nose port on IDA-2
 	void Update(World& w, Body& b, double dt) override { b.phase = rv.Name(); rv.Update(w, b, dt); }
 };
 
@@ -993,7 +993,7 @@ public:
 	double touchdownT = 0;
 	bool blackoutLogged = false;
 
-	OrbiterCtrl() { rv.isShuttle = true; rv.engines = 2; rv.dockOffset = V3(22, 0, 0); }
+	OrbiterCtrl() { rv.isShuttle = true; rv.engines = 2; rv.dockOffset = V3(25.2, -15.47, 0); } // ODS on IDA-2 (PMA-2), nose to zenith: matches the ISS model
 
 	double GroundElevation(const World&, const Body&) const override { return runway ? runway->elev : 0.0; }
 

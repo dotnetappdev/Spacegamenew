@@ -76,6 +76,26 @@ bool Texture::LoadFile(const std::string& path, bool srgb, bool mipmaps, bool cl
 	stbi_set_flip_vertically_on_load(0);
 	unsigned char* data = stbi_load(path.c_str(), &w, &h, &n, 4);
 	if (!data) { std::fprintf(stderr, "Cannot load texture %s\n", path.c_str()); CreateSolid(128, 128, 128); return false; }
+	const bool ok = Upload(data, w, h, srgb, mipmaps, clampEdges, maxSize, process);
+	stbi_image_free(data);
+	return ok;
+}
+
+bool Texture::LoadMemory(const unsigned char* bytes, size_t size, bool srgb, bool mipmaps, int maxSize)
+{
+	int n = 0;
+	stbi_set_flip_vertically_on_load(0);
+	unsigned char* data = stbi_load_from_memory(bytes, (int)size, &w, &h, &n, 4);
+	if (!data) { CreateSolid(200, 200, 200); return false; }
+	const bool ok = Upload(data, w, h, srgb, mipmaps, false, maxSize, nullptr);
+	stbi_image_free(data);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT); // model textures tile in both directions
+	return ok;
+}
+
+bool Texture::Upload(unsigned char* data, int iw, int ih, bool srgb, bool mipmaps, bool clampEdges, int maxSize, const std::function<void(unsigned char*, int, int)>& process)
+{
+	w = iw; h = ih;
 	unsigned char* use = data;
 	std::vector<unsigned char> scaled;
 	while (maxSize > 0 && (w > maxSize || h > maxSize))
@@ -99,7 +119,6 @@ bool Texture::LoadFile(const std::string& path, bool srgb, bool mipmaps, bool cl
 	glBindTexture(GL_TEXTURE_2D, id);
 	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 	glTexImage2D(GL_TEXTURE_2D, 0, srgb ? GL_SRGB8_ALPHA8 : GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, use);
-	stbi_image_free(data);
 	if (mipmaps) glGenerateMipmap(GL_TEXTURE_2D);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, mipmaps ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);

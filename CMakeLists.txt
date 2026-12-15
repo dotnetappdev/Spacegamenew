@@ -24,7 +24,7 @@ add_library(thirdparty STATIC
   ${TP}/glad/src/gl.c
   ${TP}/imgui/imgui.cpp ${TP}/imgui/imgui_draw.cpp ${TP}/imgui/imgui_tables.cpp ${TP}/imgui/imgui_widgets.cpp
   ${TP}/imgui/backends/imgui_impl_glfw.cpp ${TP}/imgui/backends/imgui_impl_opengl3.cpp)
-target_include_directories(thirdparty PUBLIC ${TP}/glad/include ${TP}/imgui ${TP}/imgui/backends ${TP}/stb)
+target_include_directories(thirdparty PUBLIC ${TP}/glad/include ${TP}/imgui ${TP}/imgui/backends ${TP}/stb ${TP}/cgltf)
 target_link_libraries(thirdparty PUBLIC glfw OpenGL::GL)
 
 file(GLOB SIM_SRC src/sim/*.cpp)

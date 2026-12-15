@@ -33,7 +33,10 @@ struct Texture
 	GLuint id = 0;
 	int w = 0, h = 0;
 	/** process (optional) may edit the RGBA8 pixels before upload. */
+	bool Upload(unsigned char* rgba, int w, int h, bool srgb, bool mipmaps, bool clampEdges, int maxSize, const std::function<void(unsigned char*, int, int)>& process);
 	bool LoadFile(const std::string& path, bool srgb, bool mipmaps = true, bool clampEdges = false, int maxSize = 0, const std::function<void(unsigned char*, int, int)>& process = nullptr);
+	/** Decode an encoded image (PNG/JPEG...) held in memory. */
+	bool LoadMemory(const unsigned char* bytes, size_t size, bool srgb, bool mipmaps = true, int maxSize = 0);
 	bool Load16(const std::string& path, std::vector<unsigned short>& outData);
 	void Bind(int unit) const { glActiveTexture(GL_TEXTURE0 + unit); glBindTexture(GL_TEXTURE_2D, id); }
 	void CreateSolid(unsigned char r, unsigned char g, unsigned char b, unsigned char a = 255);

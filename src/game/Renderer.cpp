@@ -191,6 +191,7 @@ void Renderer::LineStrip(const std::vector<Vec3>& pts, const Vec4& color, GLenum
 
 // Terrain detail levels win over coarser ones by a relative log-depth offset; everything standing on the
 // ground gets the finest level's offset so it is not swallowed by the terrain.
+static const float kCapsuleDockZ = 3.4f; // capsule docking face along the body-frame +Z axis
 static const float kLevelBias = 1.5e-4f;
 static const float kObjectBias = kLevelBias * 9.0f;
 static float gBias = 0;
@@ -211,6 +212,66 @@ static void SetCommon(Shader& s, float logF, const Vec3& sun, const Vec3& earth)
 }
 
 // Body orientation in ECEF: Z = nose, Y = "top" of the vehicle
+Mat4 Renderer::StationFrame(World& w, const Body& iss) const
+{
+	const V3 posEcef = w.EciToEcef(iss.r);
+	const V3 vEcef = w.EciToEcef(iss.v);
+	const V3 xAx = Reject(vEcef, posEcef.Norm()).Norm();
+	const V3 yAx = posEcef.Norm();
+	const V3 zAx = Cross(xAx, yAx);
+	return Mat4::Basis(F(xAx), F(yAx), F(zAx), Rel(posEcef));
+}
+
+bool Renderer::DockedFrame(World& w, const Body& b, Mat4& out) const
+{
+	if (b.state != State::Docked || !lib_.issHi.loaded) return false;
+	Body* iss = w.Find(b.dockedTo);
+	if (!iss) return false;
+	const Mat4 f = StationFrame(w, *iss);
+	const Vec3 xAx(f.m[0], f.m[1], f.m[2]), yAx(f.m[4], f.m[5], f.m[6]), zAx(f.m[8], f.m[9], f.m[10]);
+	const Vec3 org(f.m[12], f.m[13], f.m[14]);
+	// forward docking adapter (IDA-2 on PMA-2) in station model coordinates, docking axis +X
+	const Vec3 port = org + xAx * 17.75f + yAx * -6.07f + zAx * -0.05f;
+	if (b.kind == Kind::Orbiter)
+	{
+		// orbiter docked by the ODS in its payload bay: nose to zenith, bay facing the station
+		const Vec3 Z = yAx, Y = -xAx, X = Cross3(Y, Z);
+		// ODS docking face: model (0, 3.3, 24.0), drawn with the (0, 4.15, -14.6) body-frame offset
+		out = Mat4::Basis(X, Y, Z, port - Y * (3.3f + 4.15f) - Z * (24.0f - 14.6f));
+		return true;
+	}
+	if (b.kind == Kind::Capsule)
+	{
+		const Vec3 Z = -xAx, Y = yAx, X = Cross3(Y, Z);
+		out = Mat4::Basis(X, Y, Z, port - Z * kCapsuleDockZ);
+		return true;
+	}
+	return false;
+}
+
+void Renderer::DrawCapsule(const Body& b, const Mat4& m, const V3& posEcef, float heat, const Vec3& heatDir, bool free)
+{
+	if (!lib_.dragonHi.loaded) { DrawModel(lib_.capsule, m, posEcef, nullptr, 0, heat, heatDir); return; }
+	// nose cone hinges open on orbit (and while docked) to expose the docking adapter
+	const bool open = free && b.Altitude() > 150000.0 && heat < 0.01f;
+	DrawModel(lib_.dragonHi, m, posEcef, [&](const ModelPart& p) {
+		if (p.name == "nosecone" && open) return p.xf * Mat4::RotateY(2.1f);
+		return p.xf;
+	}, 0, heat, heatDir);
+}
+
+void Renderer::DrawUpperStage(const Body& b, const Mat4& s2, const V3& posEcef, float heat, const Vec3& heatDir)
+{
+	DrawModel(lib_.falconStage2Hi.loaded ? lib_.falconStage2Hi : lib_.stage2, s2, posEcef, nullptr, 0, heat, heatDir);
+	if (b.attach & Body::AttFairing)
+	{
+		if (lib_.fairingHi.loaded) DrawModel(lib_.fairingHi, s2, posEcef);
+		else { DrawModel(lib_.fairingA, s2, posEcef); DrawModel(lib_.fairingB, s2, posEcef); }
+	}
+	if (b.attach & Body::AttStarlink) DrawModel(lib_.starlinkStack, s2, posEcef);
+	if (b.attach & Body::AttCapsule) DrawCapsule(b, s2 * Mat4::Translate(Vec3(0, 0, 15.6f)), posEcef, 0, Vec3(), false);
+}
+
 Mat4 Renderer::BodyFrame(const World& w, const Body& b) const
 {
 	const V3 posEcef = w.EciToEcef(b.r);
@@ -441,13 +502,25 @@ void Renderer::DrawModel(Model& m, const Mat4& world, const V3& worldEcef, const
 	sModel_.Set("uSoot", soot);
 	sModel_.Set("uHeat", heat);
 	sModel_.Set("uHeatDir", heatDir);
+	sModel_.Set("uAlbedo", 6);
+	sModel_.Set("uMRMap", 7);
+	sModel_.Set("uNormalMap", 8);
 	glDisable(GL_CULL_FACE);
 	for (auto& p : m.parts)
 	{
 		const Mat4 local = anim ? anim(p) : p.xf;
 		sModel_.Set("uModel", world * local);
 		sModel_.Set("uMetal", p.metal);
-		sModel_.Set("uEmissive", p.emissive ? p.emissiveColor : Vec3());
+		sModel_.Set("uEmissive", p.emissiveColor);
+		sModel_.Set("uBaseColor", p.baseColor);
+		sModel_.Set("uRoughMul", p.roughness);
+		sModel_.Set("uUseAlbedo", p.albedo ? 1 : 0);
+		sModel_.Set("uUseMR", p.mr ? 1 : 0);
+		sModel_.Set("uUseNormal", p.normalMap ? 1 : 0);
+		sModel_.Set("uFlipV", p.flipV ? 1 : 0);
+		if (p.albedo) p.albedo->Bind(6);
+		if (p.mr) p.mr->Bind(7);
+		if (p.normalMap) p.normalMap->Bind(8);
 		p.mesh.Draw();
 	}
 }
@@ -567,7 +640,8 @@ void Renderer::DrawBody(World& w, const Body& b, double realTime)
 	if (dist > 3.0e6 && b.kind != Kind::Station) return;          // too far to see as a model
 	if (b.state == State::Crashed && b.kind != Kind::Booster && b.kind != Kind::Orbiter) return;
 	if ((b.state == State::Splashed || b.state == State::Crashed) && b.Altitude() < 10) { if (b.kind != Kind::Booster) return; }
-	const Mat4 frame = BodyFrame(w, b);
+	Mat4 frame = BodyFrame(w, b);
+	DockedFrame(w, b, frame);
 	const float alt = (float)b.Altitude();
 	const V3 vAirEcef = w.EciToEcef(w.AirVelocity(b));
 	const float speed = (float)vAirEcef.Len();
@@ -586,22 +660,29 @@ void Renderer::DrawBody(World& w, const Body& b, double realTime)
 		const float soot = b.kind == Kind::Booster ? (float)Clamp((w.t - b.spawnT) / 300.0, 0.15, 0.8) : 0.0f;
 		const bool fins = b.gridFins;
 		const bool legs = b.legs;
-		DrawModel(lib_.booster, frame, posEcef, [&](const ModelPart& p) {
+		auto boosterAnim = [&](const ModelPart& p) {
 			if (p.name.rfind("gridfin", 0) == 0)
-			{
-				// stowed: folded flat (rotate about the hinge so the fin lies along the body)
-				return fins ? p.xf : p.xf * Mat4::RotateY(-1.45f);
-			}
+				return fins ? p.xf : p.xf * Mat4::RotateY(-1.45f); // stowed: folded flat along the body
 			if (p.name.rfind("leg", 0) == 0)
 				return legs ? p.xf * Mat4::RotateY(2.55f) : p.xf;
 			return p.xf;
-		}, soot, heat, heatDir);
+		};
+		const bool sideBooster = (b.attach & Body::AttNosecone) && lib_.falconSideHi.loaded;
+		if (sideBooster) DrawModel(lib_.falconSideHi, frame, posEcef, boosterAnim, soot, heat, heatDir);
+		else DrawModel(lib_.falconBoosterHi.loaded ? lib_.falconBoosterHi : lib_.booster, frame, posEcef, boosterAnim, soot, heat, heatDir);
+		if ((b.attach & Body::AttSideBoosters) && lib_.falconSideHi.loaded)
+		{
+			// Heavy: side cores 4.27 m either side, attach fittings facing the centre core
+			auto stowed = [&](const ModelPart& p) { return p.name.rfind("gridfin", 0) == 0 ? p.xf * Mat4::RotateY(-1.45f) : p.xf; };
+			DrawModel(lib_.falconSideHi, frame * Mat4::Translate(Vec3(-4.27f, 0, 0)) * Mat4::RotateZ(3.14159f), posEcef, stowed);
+			DrawModel(lib_.falconSideHi, frame * Mat4::Translate(Vec3(4.27f, 0, 0)), posEcef, stowed);
+			if (firing && b.extraThrust > 0)
+				for (float sx : {-4.27f, 4.27f}) DrawPlume(frame * Mat4::Translate(Vec3(sx, 0, 0.1f)), 0, thr, alt, realTime, 1.9f);
+		}
 		if (b.attach & Body::AttStage2)
 		{
 			const Mat4 s2 = frame * Mat4::Translate(Vec3(0, 0, 44.7f));
-			DrawModel(lib_.stage2, s2, posEcef);
-			if (b.attach & Body::AttFairing) { DrawModel(lib_.fairingA, s2, posEcef); DrawModel(lib_.fairingB, s2, posEcef); }
-			if (b.attach & Body::AttCapsule) DrawModel(lib_.capsule, s2 * Mat4::Translate(Vec3(0, 0, 15.6f)), posEcef);
+			DrawUpperStage(b, s2, posEcef, 0, Vec3());
 		}
 		if (firing)
 		{
@@ -613,16 +694,17 @@ void Renderer::DrawBody(World& w, const Body& b, double realTime)
 	}
 	case Kind::Stage2:
 	{
-		const Mat4 s2 = frame;
-		DrawModel(lib_.stage2, s2, posEcef, nullptr, 0, heat, heatDir);
-		if (b.attach & Body::AttFairing) { DrawModel(lib_.fairingA, s2, posEcef); DrawModel(lib_.fairingB, s2, posEcef); }
-		if (b.attach & Body::AttStarlink) DrawModel(lib_.starlinkStack, s2, posEcef);
-		if (b.attach & Body::AttCapsule) DrawModel(lib_.capsule, s2 * Mat4::Translate(Vec3(0, 0, 15.6f)), posEcef);
+		DrawUpperStage(b, frame, posEcef, heat, heatDir);
 		if (firing) DrawPlume(frame * Mat4::Translate(Vec3(0, 0, 0.0f)), 3, thr, std::max(alt, 60000.0f), realTime, 1.0f);
 		break;
 	}
 	case Kind::Fairing:
-		DrawModel(b.name.back() == 'A' ? lib_.fairingA : lib_.fairingB, frame * Mat4::Translate(Vec3(0, 0, -21.0f)), posEcef);
+		if (lib_.fairingHi.loaded)
+		{
+			const std::string keep = b.name.back() == 'A' ? "halfA" : "halfB";
+			DrawModel(lib_.fairingHi, frame * Mat4::Translate(Vec3(0, 0, -21.0f)), posEcef, [&](const ModelPart& p) { return p.name == keep ? p.xf : Mat4::Scale(Vec3(0, 0, 0)); });
+		}
+		else DrawModel(b.name.back() == 'A' ? lib_.fairingA : lib_.fairingB, frame * Mat4::Translate(Vec3(0, 0, -21.0f)), posEcef);
 		break;
 	case Kind::Payload:
 	{
@@ -638,19 +720,30 @@ void Renderer::DrawBody(World& w, const Body& b, double realTime)
 		break;
 	}
 	case Kind::Capsule:
-		DrawModel(lib_.capsule, frame * Mat4::Translate(Vec3(0, 0, -4)), posEcef, nullptr, 0, heat, heatDir);
+		DrawCapsule(b, frame * Mat4::Translate(Vec3(0, 0, -4)), posEcef, heat, heatDir, true);
 		if (firing) DrawPlume(frame * Mat4::Translate(Vec3(0, 0, -4)), 4, 1, alt, realTime, 1.0f);
 		break;
 	case Kind::ShuttleStack:
 	{
-		DrawModel(lib_.externalTank, frame, posEcef);
-		const Mat4 orb = frame * Mat4::Translate(Vec3(0, 7.4f, 4.0f));
-		DrawModel(lib_.orbiter, orb, posEcef, [&](const ModelPart& p) { return p.name == "gear" ? Mat4::Scale(Vec3(0, 0, 0)) : p.xf; });
+		const bool hi = lib_.orbiterHi.loaded && lib_.externalTankHi.loaded && lib_.srbHi.loaded;
+		DrawModel(hi ? lib_.externalTankHi : lib_.externalTank, frame, posEcef);
+		const Mat4 orb = frame * (hi ? Mat4::Translate(Vec3(0, 7.75f, -4.5f)) : Mat4::Translate(Vec3(0, 7.4f, 4.0f)));
+		if (hi) DrawModel(lib_.orbiterHi, orb, posEcef);
+		else DrawModel(lib_.orbiter, orb, posEcef, [&](const ModelPart& p) { return p.name == "gear" ? Mat4::Scale(Vec3(0, 0, 0)) : p.xf; });
 		if (b.attach & Body::AttSrb)
 		{
 			const Mat4 l = frame * Mat4::Translate(Vec3(6.35f, 0, -2.6f)), r = frame * Mat4::Translate(Vec3(-6.35f, 0, -2.6f));
-			DrawModel(lib_.srb, l, posEcef);
-			DrawModel(lib_.srb, r, posEcef);
+			if (hi)
+			{
+				// the NASA booster's attach fittings face -X in model space: turn each to face the tank
+				DrawModel(lib_.srbHi, frame * Mat4::Translate(Vec3(6.35f, 0, 0)) * Mat4::RotateZ(3.14159f), posEcef);
+				DrawModel(lib_.srbHi, frame * Mat4::Translate(Vec3(-6.35f, 0, 0)), posEcef);
+			}
+			else
+			{
+				DrawModel(lib_.srb, l, posEcef);
+				DrawModel(lib_.srb, r, posEcef);
+			}
 			if (b.extraThrust > 0)
 			{
 				DrawPlume(l * Mat4::Translate(Vec3(0, 0, -2.4f)), 2, 1, alt, realTime, 1.0f);
@@ -659,17 +752,42 @@ void Renderer::DrawBody(World& w, const Body& b, double realTime)
 		}
 		if (firing)
 		{
-			const Vec3 e[3] = {Vec3(0, 7.4f + 1.0f, 4.0f - 3.0f), Vec3(1.35f, 7.4f - 0.9f, 4.0f - 3.0f), Vec3(-1.35f, 7.4f - 0.9f, 4.0f - 3.0f)};
-			for (const Vec3& o : e) DrawPlume(frame * Mat4::Translate(o), 1, thr, alt, realTime, 0.8f);
+			if (hi)
+			{
+				const Vec3 e[3] = {Vec3(0, 1.79f, 1.78f), Vec3(1.35f, -0.77f, 1.78f), Vec3(-1.35f, -0.77f, 1.78f)};
+				for (const Vec3& o : e) DrawPlume(orb * Mat4::Translate(o), 1, thr, alt, realTime, 0.8f);
+			}
+			else
+			{
+				const Vec3 e[3] = {Vec3(0, 7.4f + 1.0f, 4.0f - 3.0f), Vec3(1.35f, 7.4f - 0.9f, 4.0f - 3.0f), Vec3(-1.35f, 7.4f - 0.9f, 4.0f - 3.0f)};
+				for (const Vec3& o : e) DrawPlume(frame * Mat4::Translate(o), 1, thr, alt, realTime, 0.8f);
+			}
 		}
 		break;
 	}
 	case Kind::Orbiter:
 	{
 		const bool gear = b.gearDown;
-		const Mat4 orb = frame * Mat4::Translate(Vec3(0, 4.15f, -9.5f));
-		DrawModel(lib_.orbiter, orb, posEcef, [&](const ModelPart& p) { return p.name == "gear" && !gear ? Mat4::Scale(Vec3(0, 0, 0)) : p.xf; }, 0, heat, heatDir);
-		if (firing) { DrawPlume(orb * Mat4::Translate(Vec3(1.7f, 1.9f, -1.1f)), 4, 1, alt, realTime, 2.0f); DrawPlume(orb * Mat4::Translate(Vec3(-1.7f, 1.9f, -1.1f)), 4, 1, alt, realTime, 2.0f); }
+		if (lib_.orbiterHi.loaded)
+		{
+			const Mat4 orb = frame * Mat4::Translate(Vec3(0, 4.15f, -14.6f));
+			// payload bay doors open while on orbit (hinges along the sill, 2.72 m either side, y = 1.06)
+			const float open = (float)Clamp((alt - 140000.0) / 20000.0, 0.0, 1.0) * 2.9f;
+			DrawModel(lib_.orbiterHi, orb, posEcef, [&](const ModelPart& p) {
+				if (p.name == "doorPort") return Mat4::Translate(Vec3(2.72f, 1.063f, 0)) * Mat4::RotateZ(-open) * Mat4::Translate(Vec3(-2.72f, -1.063f, 0));
+				if (p.name == "doorStbd") return Mat4::Translate(Vec3(-2.72f, 1.063f, 0)) * Mat4::RotateZ(open) * Mat4::Translate(Vec3(2.72f, -1.063f, 0));
+				return p.xf;
+			}, 0, heat, heatDir);
+			if (gear) DrawModel(lib_.orbiterGear, orb, posEcef);
+			if (open > 0.01f) DrawModel(lib_.orbiterOds, orb, posEcef);
+			if (firing) { DrawPlume(orb * Mat4::Translate(Vec3(2.24f, 3.27f, 1.66f)), 4, 1, alt, realTime, 2.0f); DrawPlume(orb * Mat4::Translate(Vec3(-2.24f, 3.27f, 1.66f)), 4, 1, alt, realTime, 2.0f); }
+		}
+		else
+		{
+			const Mat4 orb = frame * Mat4::Translate(Vec3(0, 4.15f, -9.5f));
+			DrawModel(lib_.orbiter, orb, posEcef, [&](const ModelPart& p) { return p.name == "gear" && !gear ? Mat4::Scale(Vec3(0, 0, 0)) : p.xf; }, 0, heat, heatDir);
+			if (firing) { DrawPlume(orb * Mat4::Translate(Vec3(1.7f, 1.9f, -1.1f)), 4, 1, alt, realTime, 2.0f); DrawPlume(orb * Mat4::Translate(Vec3(-1.7f, 1.9f, -1.1f)), 4, 1, alt, realTime, 2.0f); }
+		}
 		if (b.chute)
 		{
 			// drag chute behind the tail
@@ -684,25 +802,34 @@ void Renderer::DrawBody(World& w, const Body& b, double realTime)
 		break;
 	}
 	case Kind::SRB:
-		DrawModel(lib_.srb, frame * Mat4::Translate(Vec3(0, 0, -22)), posEcef, nullptr, 0.4f);
+		if (lib_.srbHi.loaded) DrawModel(lib_.srbHi, frame * Mat4::Translate(Vec3(0, 0, -19.4f)), posEcef, nullptr, 0.4f);
+		else DrawModel(lib_.srb, frame * Mat4::Translate(Vec3(0, 0, -22)), posEcef, nullptr, 0.4f);
 		break;
 	case Kind::ExternalTank:
-		DrawModel(lib_.externalTank, frame * Mat4::Translate(Vec3(0, 0, -23)), posEcef, nullptr, 0, heat, heatDir);
+		DrawModel(lib_.externalTankHi.loaded ? lib_.externalTankHi : lib_.externalTank, frame * Mat4::Translate(Vec3(0, 0, -23)), posEcef, nullptr, 0, heat, heatDir);
 		break;
 	case Kind::Station:
 	{
-		const V3 vEcef = w.EciToEcef(b.v);
-		const V3 xAx = Reject(vEcef, posEcef.Norm()).Norm();
-		const V3 yAx = posEcef.Norm();
-		const V3 zAx = Cross(xAx, yAx);
-		const Mat4 f = Mat4::Basis(F(xAx), F(yAx), F(zAx), Rel(posEcef));
+		const Mat4 f = StationFrame(w, b);
+		const Vec3 xAx(f.m[0], f.m[1], f.m[2]), yAx(f.m[4], f.m[5], f.m[6]);
 		// solar arrays track the sun about the truss (Z) axis
-		const V3 sd(sunDir_.x, sunDir_.y, sunDir_.z);
-		const float ang = (float)std::atan2(Dot(sd, xAx), Dot(sd, yAx));
-		DrawModel(lib_.iss, f, posEcef, [&](const ModelPart& p) {
-			if (p.name == "arraysPort" || p.name == "arraysStbd") return p.xf * Mat4::RotateZ(-ang);
-			return p.xf;
-		});
+		const float ang = (float)std::atan2(Dot3(sunDir_, xAx), Dot3(sunDir_, yAx));
+		if (lib_.issHi.loaded)
+		{
+			// alpha joints turn the wings about the truss axis (through (2.2, -1.6)); at rest the wings span
+			// the zenith axis with their cells facing +X, so turn +X toward the Sun
+			const float alpha = (float)std::atan2(Dot3(sunDir_, yAx), Dot3(sunDir_, xAx));
+			const Mat4 piv = Mat4::Translate(Vec3(2.2f, -1.6f, 0)) * Mat4::RotateZ(alpha) * Mat4::Translate(Vec3(-2.2f, 1.6f, 0));
+			DrawModel(lib_.issHi, f, posEcef, [&](const ModelPart& p) {
+				if (p.name == "arraysPort" || p.name == "arraysStbd") return piv * p.xf;
+				return p.xf;
+			});
+		}
+		else
+			DrawModel(lib_.iss, f, posEcef, [&](const ModelPart& p) {
+				if (p.name == "arraysPort" || p.name == "arraysStbd") return p.xf * Mat4::RotateZ(-ang);
+				return p.xf;
+			});
 		break;
 	}
 	default: break;

@@ -73,6 +73,12 @@ private:
 
 	Vec3 Rel(const Orb::V3& ecef) const;
 	Mat4 BodyFrame(const Orb::World& w, const Orb::Body& b) const;
+	void DrawUpperStage(const Orb::Body& b, const Mat4& s2, const Orb::V3& posEcef, float heat, const Vec3& heatDir);
+	void DrawCapsule(const Orb::Body& b, const Mat4& m, const Orb::V3& posEcef, float heat, const Vec3& heatDir, bool free);
+	/** ISS body frame (X = velocity, Y = zenith, Z = starboard) at the station's position. */
+	Mat4 StationFrame(Orb::World& w, const Orb::Body& iss) const;
+	/** Frame for a vehicle docked to the ISS forward port (IDA-2), or false when not applicable. */
+	bool DockedFrame(Orb::World& w, const Orb::Body& b, Mat4& out) const;
 	Vec3 SunColorAt(const Orb::V3& ecef) const;
 	Vec3 AmbientAt(const Orb::V3& ecef) const;
 	void LineStrip(const std::vector<Vec3>& pts, const Vec4& color, GLenum mode = GL_LINE_STRIP);

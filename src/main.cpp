@@ -77,6 +77,8 @@ int main(int argc, char** argv)
 		else if (a == "--utc-hour") utcHour = std::atof(next());
 		else if (a == "--focus") focus = next();
 		else if (a == "--no-hud") hideHud = true;
+		else if (a == "--heavy") cfg.heavy = true;
+		else if (a == "--crewed") cfg.crewed = true;
 	}
 	cfg.type = mission == "shuttle" ? Orb::MissionType::Shuttle : Orb::MissionType::Falcon;
 	if (cfg.type == Orb::MissionType::Shuttle) cfg.launchSite = "LC-39A";
